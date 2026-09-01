@@ -20,18 +20,18 @@
 package pebble
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/cockroachdb/pebble"
-	"github.com/cockroachdb/pebble/bloom"
+	"github.com/cockroachdb/pebble/v2"
+	"github.com/cockroachdb/pebble/v2/bloom"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/ethdb"
 	"github.com/ethereum/go-ethereum/log"
@@ -64,7 +64,7 @@ const (
 	maxBatchSize = min(math.MaxUint32, math.MaxInt) // MaxUint32 on 64-bit platform, MaxInt on 32-bit platform
 )
 
-// Database is a persistent key-value store based on the pebble storage engine.
+// Database is a persistent key-value store based on the pebble v2 storage engine.
 // Apart from basic data storage functionality it also supports batch writes and
 // iterating over the keyspace in binary-alphabetical order.
 type Database struct {
@@ -89,8 +89,8 @@ type Database struct {
 	zombieMemTablesGauge   *metrics.Gauge   // Gauge for tracking the number of zombie memory tables
 	blockCacheHitGauge     *metrics.Gauge   // Gauge for tracking the number of total hit in the block cache
 	blockCacheMissGauge    *metrics.Gauge   // Gauge for tracking the number of total miss in the block cache
-	tableCacheHitGauge     *metrics.Gauge   // Gauge for tracking the number of total hit in the table cache
-	tableCacheMissGauge    *metrics.Gauge   // Gauge for tracking the number of total miss in the table cache
+	tableCacheHitGauge     *metrics.Gauge   // Gauge for tracking the number of total hit in the file cache
+	tableCacheMissGauge    *metrics.Gauge   // Gauge for tracking the number of total miss in the file cache
 	filterHitGauge         *metrics.Gauge   // Gauge for tracking the number of total hit in bloom filter
 	filterMissGauge        *metrics.Gauge   // Gauge for tracking the number of total miss in bloom filter
 	estimatedCompDebtGauge *metrics.Gauge   // Gauge for tracking the number of bytes that need to be compacted
@@ -211,42 +211,48 @@ func (l panicLogger) Fatalf(format string, args ...interface{}) {
 // New returns a wrapped pebble DB object. The namespace is the prefix that the
 // metrics reporting should use for surfacing internal stats.
 func New(file string, cache int, handles int, namespace string, readonly bool, extraOptions *ExtraOptions) (*Database, error) {
-	if extraOptions == nil {
-		extraOptions = &ExtraOptions{}
-	}
-	if extraOptions.MemTableNumber <= 0 {
-		extraOptions.MemTableNumber = 4
-	}
-	if extraOptions.MaxConcurrentCompactions == nil {
-		extraOptions.MaxConcurrentCompactions = runtime.NumCPU
-	}
-	if extraOptions.Experimental.ReadSamplingMultiplier <= 0 {
-		extraOptions.Experimental.ReadSamplingMultiplier = -1 // sanitize disabling and default to disabled
-	}
-	var levels []pebble.LevelOptions
+	extraOptions = extraOptions.sanitize()
+	// Pebble v2 fixes the level count at 7 and configures the per-level target
+	// file sizes separately from the other level options. NoFilterPolicy must
+	// be set explicitly where no bloom filter is wanted: a nil FilterPolicy
+	// inherits the previous level's policy in v2.
+	var levels [7]pebble.LevelOptions
+	var targetFileSizes [7]int64
 	if len(extraOptions.Levels) == 0 {
-		levels = []pebble.LevelOptions{
-			{TargetFileSize: 2 * 1024 * 1024, FilterPolicy: bloom.FilterPolicy(10)},
-			{TargetFileSize: 4 * 1024 * 1024, FilterPolicy: bloom.FilterPolicy(10)},
-			{TargetFileSize: 8 * 1024 * 1024, FilterPolicy: bloom.FilterPolicy(10)},
-			{TargetFileSize: 16 * 1024 * 1024, FilterPolicy: bloom.FilterPolicy(10)},
-			{TargetFileSize: 32 * 1024 * 1024, FilterPolicy: bloom.FilterPolicy(10)},
-			{TargetFileSize: 64 * 1024 * 1024, FilterPolicy: bloom.FilterPolicy(10)},
-
-			// Pebble doesn't use the Bloom filter at level6 for read efficiency.
-			{TargetFileSize: 128 * 1024 * 1024},
+		targetFileSizes = [7]int64{
+			2 * 1024 * 1024,
+			4 * 1024 * 1024,
+			8 * 1024 * 1024,
+			16 * 1024 * 1024,
+			32 * 1024 * 1024,
+			64 * 1024 * 1024,
+			128 * 1024 * 1024,
 		}
+		for i := range levels {
+			levels[i].FilterPolicy = bloom.FilterPolicy(10)
+		}
+		// Pebble doesn't use the Bloom filter at the last level for read efficiency.
+		levels[len(levels)-1].FilterPolicy = pebble.NoFilterPolicy
 	} else {
-		for _, level := range extraOptions.Levels {
-			levels = append(levels, pebble.LevelOptions{
+		if len(extraOptions.Levels) > len(levels) {
+			return nil, fmt.Errorf("pebble supports at most %d levels, got %d", len(levels), len(extraOptions.Levels))
+		}
+		// The last configured level's options apply to all subsequent levels,
+		// matching the semantics pebble v1 gave its level slice.
+		for i := range levels {
+			level := extraOptions.Levels[min(i, len(extraOptions.Levels)-1)]
+			levels[i] = pebble.LevelOptions{
 				BlockSize:      level.BlockSize,
 				IndexBlockSize: level.IndexBlockSize,
-				TargetFileSize: level.TargetFileSize,
 				FilterPolicy:   bloom.FilterPolicy(10),
-			})
+			}
+			targetFileSizes[i] = level.TargetFileSize
+			// don't use the Bloom filter at the last configured level and
+			// beyond, for read efficiency
+			if i >= len(extraOptions.Levels)-1 {
+				levels[i].FilterPolicy = pebble.NoFilterPolicy
+			}
 		}
-		// don't use the Bloom filter at last level for read efficiency
-		levels[len(levels)-1].FilterPolicy = nil
 	}
 
 	// Ensure we have some minimal caching and file guarantees
@@ -257,7 +263,7 @@ func New(file string, cache int, handles int, namespace string, readonly bool, e
 		handles = minHandles
 	}
 	logger := log.New("database", file)
-	logger.Info("Allocated cache and file handles", "cache", common.StorageSize(cache*1024*1024), "handles", handles)
+	logger.Info("Allocated cache and file handles", "cache", common.StorageSize(cache*1024*1024), "handles", handles, "version", "v2")
 
 	// The max memtable size is limited by the uint32 offsets stored in
 	// internal/arenaskl.node, DeferredBatchOp, and flushableBatchEntry.
@@ -320,12 +326,14 @@ func New(file string, cache int, handles int, namespace string, readonly bool, e
 
 		// The default compaction concurrency(1 thread),
 		// Here use all available CPUs for faster compaction.
-		MaxConcurrentCompactions: extraOptions.MaxConcurrentCompactions,
+		CompactionConcurrencyRange: func() (int, int) { return 1, extraOptions.MaxConcurrentCompactions() },
 
-		// Per-level extraOptions. Options for at least one level must be specified. The
-		// extraOptions for the last level are used for all subsequent levels.
-		Levels:   levels,
-		ReadOnly: readonly,
+		// Per-level options. Options for at least one level must be specified. The
+		// options for the last level are used for all subsequent levels.
+		Levels: levels,
+		// Per-level target file sizes (replaces LevelOptions.TargetFileSize in v2).
+		TargetFileSizes: targetFileSizes,
+		ReadOnly:        readonly,
 		EventListener: &pebble.EventListener{
 			CompactionBegin: db.onCompactionBegin,
 			CompactionEnd:   db.onCompactionEnd,
@@ -344,6 +352,14 @@ func New(file string, cache int, handles int, namespace string, readonly bool, e
 		WALDir:                      extraOptions.WALDir,
 		WALMinSyncInterval:          extraOptions.WALMinSyncInterval,
 		TargetByteDeletionRate:      extraOptions.TargetByteDeletionRate,
+
+		// FormatFlushableIngest is the minimum FormatMajorVersion supported by
+		// pebble v2. The more advanced version can be enabled later.
+		//
+		// This version is supported by both v1 and v2. It serves as the natural
+		// bridge point: a v1 database can be ratcheted up to FormatFlushableIngest
+		// using pebble v1, and then pebble v2 can open it since that's its minimum.
+		FormatMajorVersion: formatMinV2,
 	}
 	// Seek compaction is disabled by default, but callers may enable it via
 	// ExtraOptions. See https://github.com/ethereum/go-ethereum/pull/20130.
@@ -351,8 +367,9 @@ func New(file string, cache int, handles int, namespace string, readonly bool, e
 	opt.Experimental.L0CompactionConcurrency = extraOptions.Experimental.L0CompactionConcurrency
 	opt.Experimental.CompactionDebtConcurrency = extraOptions.Experimental.CompactionDebtConcurrency
 	opt.Experimental.ReadCompactionRate = extraOptions.Experimental.ReadCompactionRate
-	opt.Experimental.MaxWriterConcurrency = extraOptions.Experimental.MaxWriterConcurrency
-	opt.Experimental.ForceWriterParallelism = extraOptions.Experimental.ForceWriterParallelism
+	// ExtraOptions.Experimental.MaxWriterConcurrency and ForceWriterParallelism
+	// have no pebble v2 equivalent (sstable writer parallelism is managed
+	// automatically); they only apply when the database is opened via pebble v1.
 
 	// Open the db and recover any potential corruptions
 	innerDB, err := pebble.Open(file, opt)
@@ -559,7 +576,7 @@ func (d *Database) Compact(start []byte, limit []byte) error {
 	if limit == nil {
 		limit = ethdb.MaximumKey
 	}
-	return d.db.Compact(start, limit, true) // Parallelization is preferred
+	return d.db.Compact(context.Background(), start, limit, true) // Parallelization is preferred
 }
 
 // Path returns the path to the database directory.
@@ -633,10 +650,10 @@ func (d *Database) meter(refresh time.Duration, namespace string) {
 		compTimes[i%2] = compTime
 
 		for _, levelMetrics := range stats.Levels {
-			nWrite += int64(levelMetrics.BytesCompacted)
-			nWrite += int64(levelMetrics.BytesFlushed)
-			compWrite += int64(levelMetrics.BytesCompacted)
-			compRead += int64(levelMetrics.BytesRead)
+			nWrite += int64(levelMetrics.TableBytesCompacted)
+			nWrite += int64(levelMetrics.TableBytesFlushed)
+			compWrite += int64(levelMetrics.TableBytesCompacted)
+			compRead += int64(levelMetrics.TableBytesRead)
 		}
 
 		nWrite += int64(stats.WAL.BytesWritten)
@@ -675,8 +692,8 @@ func (d *Database) meter(refresh time.Duration, namespace string) {
 		d.liveMemTablesGauge.Update(stats.MemTable.Count)
 		d.zombieMemTablesGauge.Update(stats.MemTable.ZombieCount)
 		d.estimatedCompDebtGauge.Update(int64(stats.Compact.EstimatedDebt))
-		d.tableCacheHitGauge.Update(stats.TableCache.Hits)
-		d.tableCacheMissGauge.Update(stats.TableCache.Misses)
+		d.tableCacheHitGauge.Update(stats.FileCache.Hits)
+		d.tableCacheMissGauge.Update(stats.FileCache.Misses)
 		d.blockCacheHitGauge.Update(stats.BlockCache.Hits)
 		d.blockCacheMissGauge.Update(stats.BlockCache.Misses)
 		d.filterHitGauge.Update(stats.Filter.Hits)
@@ -709,7 +726,7 @@ func (d *Database) meter(refresh time.Duration, namespace string) {
 			if i >= len(d.levelsGauge) {
 				d.levelsGauge = append(d.levelsGauge, metrics.GetOrRegisterGauge(namespace+fmt.Sprintf("tables/level%v", i), nil))
 			}
-			d.levelsGauge[i].Update(level.NumFiles)
+			d.levelsGauge[i].Update(level.TablesCount)
 		}
 
 		// Sleep a bit, then repeat the stats collection

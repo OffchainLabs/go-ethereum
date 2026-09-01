@@ -1,6 +1,9 @@
 package pebble
 
-import "time"
+import (
+	"runtime"
+	"time"
+)
 
 type ExtraOptions struct {
 	SyncMode                    bool
@@ -33,4 +36,22 @@ type ExtraLevelOptions struct {
 	BlockSize      int
 	IndexBlockSize int
 	TargetFileSize int64
+}
+
+// sanitize fills in defaults for unset fields and returns the options,
+// allocating a fresh value when o is nil.
+func (o *ExtraOptions) sanitize() *ExtraOptions {
+	if o == nil {
+		o = &ExtraOptions{}
+	}
+	if o.MemTableNumber <= 0 {
+		o.MemTableNumber = 4
+	}
+	if o.MaxConcurrentCompactions == nil {
+		o.MaxConcurrentCompactions = runtime.NumCPU
+	}
+	if o.Experimental.ReadSamplingMultiplier <= 0 {
+		o.Experimental.ReadSamplingMultiplier = -1 // sanitize disabling and default to disabled
+	}
+	return o
 }
