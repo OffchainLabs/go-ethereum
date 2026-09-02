@@ -473,7 +473,7 @@ func TestCreateReturnsMultiGas(t *testing.T) {
 	gasLimit := uint64(500_000)
 	value := uint256.NewInt(0)
 
-	ret, _, leftoverGas, usedMultigas, err := evm.Create(
+	ret, _, leftoverGas, usedMultigas, _, err := evm.Create(
 		creator,
 		initcode,
 		vm.NewGasBudget(gasLimit, 0),
