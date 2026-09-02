@@ -452,8 +452,15 @@ func makeCallVariantGasCallEIP7702(intrinsicFunc gasFunc, coldCost uint64) gasFu
 		// Terminate the gas measurement if the leftover gas is not sufficient,
 		// it can effectively prevent accessing the states in the following steps.
 		// It's an essential safeguard before any stateful check.
-		if !isArbitrumPreAmsterdam && contract.Gas.RegularGas < multiIntrinsicCost.SingleGas() {
-			return multigas.ZeroGas(), ErrOutOfGas
+		//
+		// Arbitrum: before Amsterdam the intrinsic cost is not charged here, so it
+		// stays in the callGas base below.
+		var chargedIntrinsic uint64
+		if !isArbitrumPreAmsterdam {
+			chargedIntrinsic = multiIntrinsicCost.SingleGas()
+			if !contract.chargeRegular(chargedIntrinsic, evm.Config.Tracer, tracing.GasChangeIgnored) {
+				return multigas.ZeroGas(), ErrOutOfGas
+			}
 		}
 
 		// Check if code is a delegation and if so, charge for resolution.
@@ -478,7 +485,7 @@ func makeCallVariantGasCallEIP7702(intrinsicFunc gasFunc, coldCost uint64) gasFu
 		}
 		// Calculate the gas budget for the nested call. The costs defined by
 		// EIP-2929 and EIP-7702 have already been applied.
-		evm.callGasTemp, err = callGas(evm.chainRules.IsEIP150, contract.Gas.RegularGas, multiIntrinsicCost.SingleGas(), stack.back(0))
+		evm.callGasTemp, err = callGas(evm.chainRules.IsEIP150, contract.Gas.RegularGas, multiIntrinsicCost.SingleGas()-chargedIntrinsic, stack.back(0))
 		if err != nil {
 			return multigas.ZeroGas(), err
 		}
@@ -486,10 +493,12 @@ func makeCallVariantGasCallEIP7702(intrinsicFunc gasFunc, coldCost uint64) gasFu
 		// adding it to the return, it will be charged outside of this function, as
 		// part of the dynamic gas. This will ensure it is correctly reported to
 		// tracers.
-		contract.Gas.RegularGas += multiGas.SingleGas()
-		// Undo the UsedRegularGas increments from the direct UseMultiGas charges,
-		// since this gas will be re-charged via the returned cost.
-		contract.Gas.UsedRegularGas -= multiGas.SingleGas()
+		contract.Gas.RegularGas += multiGas.SingleGas() + chargedIntrinsic
+
+		// Undo the UsedRegularGas increments from the direct UseMultiGas and
+		// chargeRegular charges, since this gas will be re-charged via the
+		// returned cost.
+		contract.Gas.UsedRegularGas -= multiGas.SingleGas() + chargedIntrinsic
 		contract.RetainedMultiGas.SaturatingAddInto(multiGas)
 
 		// Aggregate the gas costs from all components, including EIP-2929, EIP-7702,
