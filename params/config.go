@@ -1305,6 +1305,8 @@ func (c *ChainConfig) Timestamp(fork forks.Fork) *uint64 {
 			return &arbTime
 		}
 		return c.ShanghaiTime
+	case fork == forks.Amsterdam:
+		return c.AmsterdamTime
 	default:
 		return nil
 	}
