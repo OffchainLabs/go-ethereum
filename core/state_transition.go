@@ -133,7 +133,7 @@ func IntrinsicMultiGas(data []byte, accessList types.AccessList, authList []type
 	// Add gas for authorizations
 	if authList != nil {
 		if rules.IsAmsterdam {
-			gas.SaturatingIncrementInto(multigas.ResourceKindComputation, uint64(len(authList))*params.TxAuthTupleRegularGas)
+			gas.SaturatingIncrementInto(multigas.ResourceKindComputation, uint64(len(authList))*(params.AccountWriteAmsterdam+params.RegularPerAuthBaseCost))
 			gas.SaturatingIncrementInto(multigas.ResourceKindStorageGrowth, uint64(len(authList))*(params.AuthorizationCreationSize+params.AccountCreationSize)*costPerStateByte)
 		} else {
 			gas.SaturatingIncrementInto(multigas.ResourceKindStorageGrowth, uint64(len(authList))*params.CallNewAccountGas)
@@ -175,14 +175,22 @@ func IntrinsicMultiGas(data []byte, accessList types.AccessList, authList []type
 		// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
 		addresses := uint64(len(accessList))
 		storageKeys := uint64(accessList.StorageKeys())
-		if (math.MaxUint64-gas.SingleGas())/params.TxAccessListAddressGas < addresses {
+
+		// Amsterdam re-prices the per-entry access-list cost
+		addressCost := params.TxAccessListAddressGas
+		storageKeyCost := params.TxAccessListStorageKeyGas
+		if rules.IsAmsterdam {
+			addressCost = params.TxAccessListAddressGasAmsterdam
+			storageKeyCost = params.TxAccessListStorageKeyGasAmsterdam
+		}
+		if (math.MaxUint64-gas.SingleGas())/addressCost < addresses {
 			return multigas.ZeroGas(), ErrGasUintOverflow
 		}
-		gas.SaturatingIncrementInto(multigas.ResourceKindStorageAccessRead, addresses*params.TxAccessListAddressGas)
-		if (math.MaxUint64-gas.SingleGas())/params.TxAccessListStorageKeyGas < storageKeys {
+		gas.SaturatingIncrementInto(multigas.ResourceKindStorageAccessRead, addresses*addressCost)
+		if (math.MaxUint64-gas.SingleGas())/storageKeyCost < storageKeys {
 			return multigas.ZeroGas(), ErrGasUintOverflow
 		}
-		gas.SaturatingIncrementInto(multigas.ResourceKindStorageAccessRead, storageKeys*params.TxAccessListStorageKeyGas)
+		gas.SaturatingIncrementInto(multigas.ResourceKindStorageAccessRead, storageKeys*storageKeyCost)
 
 		// EIP-7981: access list data is charged in addition to the base charge.
 		if rules.IsAmsterdam {
@@ -1291,20 +1299,13 @@ func (st *stateTransition) validateAuthorization(auth *types.SetCodeAuthorizatio
 }
 
 // applyAuthorization applies an EIP-7702 code delegation to the state and,
-// under EIP-8037, reconciles the per-authorization intrinsic state-gas pre-
-// charge so that, per authority:
-//
-//   - the account portion (AccountCreationSize × CPSB) is charged at most
-//     once, and only when the account did not exist before the tx
-//
-//   - the delegation-indicator portion (AuthorizationCreationSize × CPSB) is
-//     charged at most once, and only when the authority ends the tx delegated
-//     having started it undelegated.
+// adjust the pre-charged intrinsic cost accordingly.
 func (st *stateTransition) applyAuthorization(rules params.Rules, auth *types.SetCodeAuthorization, delegates map[common.Address]bool) error {
 	authority, err := st.validateAuthorization(auth)
 	if err != nil {
 		if rules.IsAmsterdam {
 			st.gasRemaining.RefundState((params.AccountCreationSize + params.AuthorizationCreationSize) * st.evm.Context.CostPerStateByte)
+			st.state.AddRefund(params.AccountWriteAmsterdam)
 		}
 		return err
 	}
@@ -1317,6 +1318,7 @@ func (st *stateTransition) applyAuthorization(rules params.Rules, auth *types.Se
 	} else {
 		if st.state.Exist(authority) {
 			st.gasRemaining.RefundState(params.AccountCreationSize * st.evm.Context.CostPerStateByte)
+			st.state.AddRefund(params.AccountWriteAmsterdam)
 		}
 		authBase := params.AuthorizationCreationSize * st.evm.Context.CostPerStateByte
 

@@ -879,7 +879,7 @@ func TestArbitrumAmsterdamGasFailureOrdering(t *testing.T) {
 			name: "gas-starved EIP-7702 resolution",
 			gasFunc: makeCallVariantGasCallEIP7702(func(*EVM, *Contract, *Stack, *Memory, uint64) (multigas.MultiGas, error) {
 				return multigas.ComputationGas(1), nil
-			}),
+			}, params.ColdAccountAccessCostEIP2929),
 			setup: func(_ *EVM, stateDB *stateReadRecordingStateDB, contract *Contract, stack *Stack) {
 				contract.Gas = GasBudget{}
 				stateDB.AddAddressToAccessList(targetAddress)
@@ -897,7 +897,7 @@ func TestArbitrumAmsterdamGasFailureOrdering(t *testing.T) {
 			name: "EIP-7702 intrinsic error compensation",
 			gasFunc: makeCallVariantGasCallEIP7702(func(*EVM, *Contract, *Stack, *Memory, uint64) (multigas.MultiGas, error) {
 				return multigas.ZeroGas(), ErrGasUintOverflow
-			}),
+			}, params.ColdAccountAccessCostEIP2929),
 			setup: func(_ *EVM, stateDB *stateReadRecordingStateDB, _ *Contract, stack *Stack) {
 				stateDB.AddAddressToAccessList(targetAddress)
 				stack.push(new(uint256.Int))
@@ -1685,7 +1685,7 @@ func TestCallVariantGasCallEIP7702(t *testing.T) {
 		},
 	}
 
-	wrapped := makeCallVariantGasCallEIP7702(gasCallIntrinsic)
+	wrapped := makeCallVariantGasCallEIP7702(gasCallIntrinsic, params.ColdAccountAccessCostEIP2929)
 	testGasCallFuncFuncWithCases(t, params.TestChainConfig, wrapped, testCases, false)
 }
 
