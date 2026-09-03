@@ -635,10 +635,10 @@ func gasCreateEip8037(evm *EVM, contract *Contract, stack *Stack, mem *Memory, m
 	if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindComputation, wordGas); overflow {
 		return multigas.ZeroGas(), ErrGasUintOverflow
 	}
-
-	// Unconditionally pre-charge the account creation and refunds if the creation
-	// doesn't happen after the create-frame.
-	return multiGas.WithStateGas(params.AccountCreationSize * evm.Context.CostPerStateByte), nil
+	// The account-creation state gas is not part of the opcode cost: it is
+	// charged conditionally at the destination access, in the creating frame,
+	// right before the 63/64ths split (see opCreate).
+	return multiGas, nil
 }
 
 func gasCreate2Eip8037(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
@@ -666,10 +666,10 @@ func gasCreate2Eip8037(evm *EVM, contract *Contract, stack *Stack, mem *Memory, 
 	if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindComputation, wordGas); overflow {
 		return multigas.ZeroGas(), ErrGasUintOverflow
 	}
-
-	// Unconditionally pre-charge the account creation and refunds if the creation
-	// doesn't happen after the create-frame.
-	return multiGas.WithStateGas(params.AccountCreationSize * evm.Context.CostPerStateByte), nil
+	// The account-creation state gas is not part of the opcode cost: it is
+	// charged conditionally at the destination access, in the creating frame,
+	// right before the 63/64ths split (see opCreate2).
+	return multiGas, nil
 }
 
 // regularGasCall8038 is the intrinsic regular-gas calculator for CALL in
@@ -709,19 +709,13 @@ func stateGasCall8037(evm *EVM, contract *Contract, stack *Stack) (uint64, error
 		transfersValue = !stack.back(2).IsZero()
 		address        = common.Address(stack.back(1).Bytes20())
 	)
-	// TODO(rjl, marius), can EIP8037 implicitly means the EIP158 is also activated?
-	// It's technically possible to skip the EIP158 but very unlikely in practice.
-	if evm.chainRules.IsEIP158 {
-		// Important: use StateDB.Empty instead of !StateDB.Exist. An account may exist
-		// in the current state yet still be considered non-existent by EIP-161 if its
-		// nonce, balance, and code are all zero. Such accounts can appear temporarily
-		// during execution (e.g. via SELFDESTRUCT) and are removed at tx end.
-		//
-		// Funding such an account makes it permanent state growth and must be charged.
-		if transfersValue && evm.StateDB.Empty(address) {
-			gas += params.AccountCreationSize * evm.Context.CostPerStateByte
-		}
-	} else if !evm.StateDB.Exist(address) {
+	// Important: use StateDB.Empty instead of !StateDB.Exist. An account may exist
+	// in the current state yet still be considered non-existent by EIP-161 if its
+	// nonce, balance, and code are all zero. Such accounts can appear temporarily
+	// during execution (e.g. via SELFDESTRUCT) and are removed at tx end.
+	//
+	// Funding such an account makes it permanent state growth and must be charged.
+	if transfersValue && evm.StateDB.Empty(address) {
 		gas += params.AccountCreationSize * evm.Context.CostPerStateByte
 	}
 	return gas, nil
@@ -772,25 +766,29 @@ func gasSStore8037And8038(evm *EVM, contract *Contract, stack *Stack, mem *Memor
 	var (
 		y, x     = stack.back(1), stack.peek()
 		slot     = common.Hash(x.Bytes32())
-		value    = common.Hash(y.Bytes32())
 		stateSet = params.StorageCreationSize * evm.Context.CostPerStateByte
 	)
 	// Check slot presence in the access list
-	access := multigas.ComputationGas(params.WarmStorageReadCostEIP2929)
-	if _, slotPresent := evm.StateDB.SlotInAccessList(contract.Address(), slot); !slotPresent {
+	access := multigas.ComputationGas(params.WarmStorageAccessAmsterdam)
+	_, slotPresent := evm.StateDB.SlotInAccessList(contract.Address(), slot)
+	if !slotPresent {
 		access = multigas.MultiGasFromPairs(
-			multigas.Pair{Kind: multigas.ResourceKindStorageAccessRead, Amount: params.ColdStorageAccessAmsterdam - params.WarmStorageReadCostEIP2929},
-			multigas.Pair{Kind: multigas.ResourceKindComputation, Amount: params.WarmStorageReadCostEIP2929},
+			multigas.Pair{Kind: multigas.ResourceKindStorageAccessRead, Amount: params.ColdStorageAccessAmsterdam - params.WarmStorageAccessAmsterdam},
+			multigas.Pair{Kind: multigas.ResourceKindComputation, Amount: params.WarmStorageAccessAmsterdam},
 		)
-		evm.StateDB.AddSlotToAccessList(contract.Address(), slot)
 	}
 	// Check access cost affordability before reading slot
-	if contract.Gas.RegularGas < access {
-		return GasCosts{}, errors.New("not enough gas for slot access")
+	if contract.Gas.RegularGas < access.SingleGas() {
+		return multigas.ZeroGas(), errors.New("not enough gas for slot access")
+	}
+	if !slotPresent {
+		evm.StateDB.AddSlotToAccessList(contract.Address(), slot)
 	}
 	// Read the slot value for gas cost measurement
-	current, original := evm.StateDB.GetStateAndCommittedState(contract.Address(), slot)
-
+	var (
+		value             = common.Hash(y.Bytes32())
+		current, original = evm.StateDB.GetStateAndCommittedState(contract.Address(), slot)
+	)
 	if current == value { // noop (1)
 		return access, nil
 	}

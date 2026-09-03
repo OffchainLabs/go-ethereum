@@ -145,7 +145,7 @@ func Execute(code, input []byte, cfg *Config) ([]byte, *state.StateDB, error) {
 	cfg.State.SetCode(address, code, tracing.CodeChangeUnspecified)
 	limit := cfg.GasLimit
 	if rules.IsAmsterdam {
-		limit = min(cfg.GasLimit, params.MaxTxGas)
+		limit = min(cfg.GasLimit, params.MaxTxGasRenamedForNitroMerges)
 	}
 	// Call the code with the given configuration.
 	ret, result, _, err := vmenv.Call(
@@ -184,10 +184,10 @@ func Create(input []byte, cfg *Config) ([]byte, common.Address, uint64, error) {
 	cfg.State.Prepare(rules, cfg.Origin, cfg.Coinbase, nil, vm.ActivePrecompiles(rules), nil)
 	limit := cfg.GasLimit
 	if rules.IsAmsterdam {
-		limit = min(cfg.GasLimit, params.MaxTxGas)
+		limit = min(cfg.GasLimit, params.MaxTxGasRenamedForNitroMerges)
 	}
 	// Call the code with the given configuration.
-	code, address, result, _, _, err := vmenv.Create(
+	code, address, result, _, err := vmenv.Create(
 		cfg.Origin,
 		input,
 		vm.NewGasBudget(limit, cfg.GasLimit-limit),
@@ -222,7 +222,7 @@ func Call(address common.Address, input []byte, cfg *Config) ([]byte, uint64, er
 
 	limit := cfg.GasLimit
 	if rules.IsAmsterdam {
-		limit = min(cfg.GasLimit, params.MaxTxGas)
+		limit = min(cfg.GasLimit, params.MaxTxGasRenamedForNitroMerges)
 	}
 	// Call the code with the given configuration.
 	ret, result, _, err := vmenv.Call(
