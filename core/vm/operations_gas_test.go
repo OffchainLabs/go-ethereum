@@ -969,6 +969,7 @@ func TestArbitrumAmsterdamGasSuccess(t *testing.T) {
 		pre       gasBreakdown
 		post      gasBreakdown
 		wantReads []stateRead
+		postReads []stateRead // overrides wantReads post-Amsterdam when set
 	}{
 		{
 			name:   "warm SSTORE creates slot",
@@ -983,7 +984,8 @@ func TestArbitrumAmsterdamGasSuccess(t *testing.T) {
 			},
 			post: gasBreakdown{
 				// EIP-8037 moves slot creation to the state-gas side channel.
-				storageWrite: 2_900,                                                // SstoreResetGasEIP2200 - ColdSloadCostEIP2929
+				computation:  params.WarmStorageAccessAmsterdam,                    // 100
+				storageWrite: params.StorageWriteAmsterdam,                         // 10,000
 				stateGas:     params.StorageCreationSize * params.CostPerStateByte, // 97,920
 			},
 			wantReads: []stateRead{{method: "GetStateAndCommittedState", address: contractAddress}},
@@ -1003,11 +1005,16 @@ func TestArbitrumAmsterdamGasSuccess(t *testing.T) {
 				computation: 9_000, // CallValueTransferGas
 			},
 			post: gasBreakdown{
-				computation: 9_000, // CallValueTransferGas
+				computation: params.CallValueTransferAmsterdam, // 10,300
 			},
 			wantReads: []stateRead{
 				{method: "Empty", address: targetAddress},
 				{method: "GetCode", address: targetAddress},
+			},
+			// EIP-8037 checks delegation before the new-account state charge.
+			postReads: []stateRead{
+				{method: "GetCode", address: targetAddress},
+				{method: "Empty", address: targetAddress},
 			},
 		},
 		{
@@ -1024,16 +1031,20 @@ func TestArbitrumAmsterdamGasSuccess(t *testing.T) {
 				storageGrowth: 25_000, // CallNewAccountGas
 			},
 			post: gasBreakdown{
-				// EIP-8037 keeps CallNewAccountGas in the gas table; the extra
-				// account-creation state gas is charged at the frame level in
-				// evm.Call, not by the gas function under test.
-				computation:   9_000,  // CallValueTransferGas
-				storageRead:   2_500,  // ColdAccountAccessCostEIP2929 - WarmStorageReadCostEIP2929
-				storageGrowth: 25_000, // CallNewAccountGas
+				// EIP-8038 drops CallNewAccountGas; the account-creation state
+				// gas is charged directly against the contract budget by the
+				// gas function and is not part of its returned cost.
+				computation: params.CallValueTransferAmsterdam,                                     // 10,300
+				storageRead: params.ColdAccountAccessAmsterdam - params.WarmStorageReadCostEIP2929, // 2,900
 			},
 			wantReads: []stateRead{
 				{method: "Empty", address: targetAddress},
 				{method: "GetCode", address: targetAddress},
+			},
+			// EIP-8037 checks delegation before the new-account state charge.
+			postReads: []stateRead{
+				{method: "GetCode", address: targetAddress},
+				{method: "Empty", address: targetAddress},
 			},
 		},
 		{
@@ -1049,8 +1060,9 @@ func TestArbitrumAmsterdamGasSuccess(t *testing.T) {
 			},
 			post: gasBreakdown{
 				// EIP-8037 moves beneficiary creation to the state-gas side channel.
-				storageRead: 2_600,                                                // ColdAccountAccessCostEIP2929
-				stateGas:    params.AccountCreationSize * params.CostPerStateByte, // 183,600
+				storageRead:  params.ColdAccountAccessAmsterdam,                    // 3,000
+				storageWrite: params.AccountWriteAmsterdam,                         // 8,000
+				stateGas:     params.AccountCreationSize * params.CostPerStateByte, // 183,600
 			},
 			wantReads: []stateRead{
 				{method: "Empty", address: targetAddress},
@@ -1073,7 +1085,10 @@ func TestArbitrumAmsterdamGasSuccess(t *testing.T) {
 				t.Run(fork.name, func(t *testing.T) {
 					evm, stateDB := newArbitrumAmsterdamTestEVM(t, fork.arbosVersion)
 					stateDB.CreateAccount(contractAddress)
-					contract := NewContract(caller, contractAddress, new(uint256.Int), NewGasBudget(100_000, 0), nil)
+					// Large enough for the EIP-8037 account-creation state gas
+					// (183,600) that the CALL gas function charges directly
+					// against the contract budget.
+					contract := NewContract(caller, contractAddress, new(uint256.Int), NewGasBudget(300_000, 0), nil)
 					stack := newStackForTesting()
 					test.setup(stateDB, contract, stack)
 					stateDB.reads = nil
@@ -1082,15 +1097,18 @@ func TestArbitrumAmsterdamGasSuccess(t *testing.T) {
 					if err != nil {
 						t.Fatalf("unexpected error: %v", err)
 					}
-					want := test.pre
+					want, wantReads := test.pre, test.wantReads
 					if fork.post {
 						want = test.post
+						if test.postReads != nil {
+							wantReads = test.postReads
+						}
 					}
 					if wantGas := want.multiGas(); gotGas != wantGas {
 						t.Fatalf("unexpected multigas: got %v, want %v", gotGas, wantGas)
 					}
-					if !reflect.DeepEqual(stateDB.reads, test.wantReads) {
-						t.Fatalf("unexpected state reads: got %#v, want %#v", stateDB.reads, test.wantReads)
+					if !reflect.DeepEqual(stateDB.reads, wantReads) {
+						t.Fatalf("unexpected state reads: got %#v, want %#v", stateDB.reads, wantReads)
 					}
 				})
 			}
@@ -1325,8 +1343,8 @@ func TestArbitrumAmsterdamCallSuccess(t *testing.T) {
 			},
 			post: gasBreakdown{
 				// EIP-8037 moves slot creation to the state-gas side channel.
-				computation:  6,                                                    // Two PUSH instructions at 3 gas each.
-				storageWrite: 2_900,                                                // SstoreResetGasEIP2200 - ColdSloadCostEIP2929
+				computation:  6 + params.WarmStorageAccessAmsterdam,                // Two PUSH instructions at 3 gas each + warm slot access.
+				storageWrite: params.StorageWriteAmsterdam,                         // 10,000
 				stateGas:     params.StorageCreationSize * params.CostPerStateByte, // 97,920
 			},
 			verify: func(t *testing.T, stateDB *stateReadRecordingStateDB) {
@@ -1349,9 +1367,9 @@ func TestArbitrumAmsterdamCallSuccess(t *testing.T) {
 				computation: 6_821,
 			},
 			post: gasBreakdown{
-				// Seven PUSHes (21) + warm CALL (100) + value transfer (9,000)
+				// Seven PUSHes (21) + warm CALL (100) + value transfer (10,300)
 				// - the unused CALL stipend returned by the empty callee (2,300).
-				computation: 6_821,
+				computation: 21 + 100 + params.CallValueTransferAmsterdam - params.CallStipend,
 			},
 		},
 		{
