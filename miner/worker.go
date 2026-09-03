@@ -273,7 +273,7 @@ func (miner *Miner) prepareWork(ctx context.Context, genParams *generateParams, 
 	// Post-Amsterdam use TargetGasLimit provided by CL
 	number := new(big.Int).Add(parent.Number, common.Big1)
 	gasCeil := miner.config.GasCeil
-	if miner.chainConfig.IsAmsterdam(number, timestamp) && genParams.targetGasLimit != nil {
+	if miner.chainConfig.IsAmsterdam(number, timestamp, types.DeserializeHeaderExtraInformation(parent).ArbOSFormatVersion) && genParams.targetGasLimit != nil {
 		gasCeil = *genParams.targetGasLimit
 	}
 	// Construct the sealing block header.

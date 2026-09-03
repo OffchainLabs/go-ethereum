@@ -724,7 +724,7 @@ func (api *ConsensusAPI) GetBlobsV4(hashes []common.Hash, indicesBitarray types.
 	// Sparse blobpool is not necessarily coupled with the Amsterdam fork and
 	// can technically be supported after the Osaka fork
 	// (where cell proofs are introduced).
-	if api.config().LatestFork(head.Time) < forks.Osaka {
+	if api.config().LatestFork(head.Time, types.DeserializeHeaderExtraInformation(head).ArbOSFormatVersion) < forks.Osaka {
 		return nil, nil
 	}
 	if len(hashes) > 128 {

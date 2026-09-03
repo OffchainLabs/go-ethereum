@@ -999,7 +999,7 @@ func (bc *BlockChain) rewindHashHead(head *types.Header, root common.Hash, rewin
 			log.Info("Rewound to block with state", "number", head.Number, "hash", head.Hash())
 			return head, rootNumber, rootFound
 		}
-		if (bc.HasState(head.Root) || bc.stateRecoverable(head.Root)) && lastFullBlock == 0 {
+		if (bc.HasState(head.Root) || bc.StateRecoverable(head.Root)) && lastFullBlock == 0 {
 			lastFullBlock = head.Number.Uint64()
 			lastFullBlockHash = head.Hash()
 		}

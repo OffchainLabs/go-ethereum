@@ -388,7 +388,7 @@ func GenerateChain(config *params.ChainConfig, parent *types.Block, engine conse
 		}
 		// EIP-7997: insert the deterministic deployment factory at the Amsterdam
 		// activation block via an irregular state transition.
-		if config.IsAmsterdam(b.header.Number, b.header.Time) && !config.IsAmsterdam(parent.Number(), parent.Time()) {
+		if config.IsAmsterdam(b.header.Number, b.header.Time, types.DeserializeHeaderExtraInformation(b.header).ArbOSFormatVersion) && !config.IsAmsterdam(parent.Number(), parent.Time(), types.DeserializeHeaderExtraInformation(parent.Header()).ArbOSFormatVersion) {
 			misc.ApplyEIP7997(statedb)
 		}
 
