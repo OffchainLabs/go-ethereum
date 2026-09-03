@@ -27,6 +27,7 @@ import (
 	"github.com/ethereum/go-ethereum/core/state"
 	"github.com/ethereum/go-ethereum/core/tracing"
 	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/core/vm"
 	"github.com/ethereum/go-ethereum/params"
 	"github.com/holiman/uint256"
 )
@@ -490,7 +491,7 @@ func TestCreateReturnsMultiGas(t *testing.T) {
 	gasLimit := uint64(500_000)
 	value := uint256.NewInt(0)
 
-	ret, _, leftoverGas, usedMultigas, _, err := evm.Create(
+	ret, _, leftoverGas, usedMultigas, err := evm.Create(
 		creator,
 		initcode,
 		vm.NewGasBudget(gasLimit, 0),
@@ -581,12 +582,13 @@ func TestIntrinsicMultiGas(t *testing.T) {
 			accessList:  types.AccessList{{Address: common.Address{1}, StorageKeys: []common.Hash{{2}, {3}}}},
 			isAmsterdam: true,
 			// EIP-2780: zero-value call base is TxBaseCost + ColdAccountAccess.
-			// EIP-7981 charges access-list data on top of the base charge.
+			// EIP-8038 reprices access-list entries; EIP-7981 charges access-list
+			// data on top of the base charge.
 			want: multigas.MultiGasFromPairs(
-				multigas.Pair{Kind: multigas.ResourceKindComputation, Amount: params.TxBaseCost2780 + params.ColdAccountAccess2780},
+				multigas.Pair{Kind: multigas.ResourceKindComputation, Amount: params.TxBaseCost2780 + params.ColdAccountAccessAmsterdam},
 				multigas.Pair{
 					Kind: multigas.ResourceKindStorageAccessRead,
-					Amount: params.TxAccessListAddressGas + 2*params.TxAccessListStorageKeyGas +
+					Amount: params.TxAccessListAddressGasAmsterdam + 2*params.TxAccessListStorageKeyGasAmsterdam +
 						(common.AddressLength+2*common.HashLength)*params.TxCostFloorPerToken7976*params.TxTokenPerNonZeroByte,
 				},
 			),
@@ -633,7 +635,7 @@ func TestIntrinsicMultiGas(t *testing.T) {
 			if !tt.isContractCreation {
 				to = &common.Address{1}
 			}
-			got, err := IntrinsicMultiGas(tt.data, tt.accessList, tt.authList, common.Address{}, to, nil, rules, params.CostPerStateByte)
+			got, err := IntrinsicMultiGas(tt.data, tt.accessList, tt.authList, common.Address{}, to, nil, rules)
 			if err != nil {
 				t.Fatalf("unexpected IntrinsicMultiGas() error: got %v", err)
 			}

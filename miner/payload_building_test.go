@@ -229,7 +229,7 @@ func TestBuildPayloadAmsterdamTransition(t *testing.T) {
 		t.Fatalf("Failed to build payload %v", err)
 	}
 	block := payload.empty
-	if !config.IsAmsterdam(block.Number(), block.Time()) {
+	if !config.IsAmsterdam(block.Number(), block.Time(), types.DeserializeHeaderExtraInformation(block.Header()).ArbOSFormatVersion) {
 		t.Fatal("transition block is not an Amsterdam block")
 	}
 	// The block must be importable: Process applies EIP-7997 independently, so

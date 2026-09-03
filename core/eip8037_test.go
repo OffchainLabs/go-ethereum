@@ -519,7 +519,7 @@ func TestPrechargeOOGEmitsTopFrame(t *testing.T) {
 			}
 			sdb := mkState(senderAlloc(nil))
 			evm := amsterdamTracedEVM(sdb, hooks)
-			msg, err := TransactionToMessage(tc.tx, signer8037, evm.Context.BaseFee)
+			msg, err := TransactionToMessage(tc.tx, signer8037, evm.Context.BaseFee, NewMessageReplayContext())
 			if err != nil {
 				t.Fatalf("to message: %v", err)
 			}

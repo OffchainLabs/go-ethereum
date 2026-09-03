@@ -129,7 +129,7 @@ func TestEIP2780Boundary(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			msg, err := TransactionToMessage(tc.tx(1_000_000), signer8037, big.NewInt(0))
+			msg, err := TransactionToMessage(tc.tx(1_000_000), signer8037, big.NewInt(0), NewMessageReplayContext())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -250,7 +250,7 @@ func applyMsgCoinbase(t *testing.T, sdb *state.StateDB, tx *types.Transaction, c
 	t.Helper()
 	evm := amsterdamCoreEVM(sdb)
 	evm.Context.Coinbase = coinbase
-	msg, err := TransactionToMessage(tx, signer8037, evm.Context.BaseFee)
+	msg, err := TransactionToMessage(tx, signer8037, evm.Context.BaseFee, NewMessageReplayContext())
 	if err != nil {
 		t.Fatalf("to message: %v", err)
 	}
@@ -335,7 +335,7 @@ func TestEIP2780RuntimeOOGRevertsDelegations(t *testing.T) {
 		// authorizations' state charges (~21.9M) overwhelm the reservoir and
 		// the regular budget they spill into. The reservoir is made whole by
 		// the halt-refill and returned to the sender.
-		{"with-reservoir", params.MaxTxGas + 100_000, 100, params.MaxTxGas},
+		{"with-reservoir", params.MaxTxGasRenamedForNitroMerges + 100_000, 100, params.MaxTxGasRenamedForNitroMerges},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -417,12 +417,12 @@ func TestEIP2780RecipientOOG(t *testing.T) {
 		t.Fatal(err)
 	}
 	perKey := params.TxAccessListStorageKeyGasAmsterdam + uint64(common.HashLength)*params.TxCostFloorPerToken7976*params.TxTokenPerNonZeroByte
-	al[0].StorageKeys = make([]common.Hash, (params.MaxTxGas-regularLeft-baseIntrinsic)/perKey)
+	al[0].StorageKeys = make([]common.Hash, (params.MaxTxGasRenamedForNitroMerges-regularLeft-baseIntrinsic)/perKey)
 	alIntrinsic, err := IntrinsicGas(nil, al, []types.SetCodeAuthorization{auth}, senderAddr, &recipient, uint256.NewInt(1), rules8037)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if available := params.MaxTxGas - alIntrinsic + reservoir; available < params.AccountWriteAmsterdam+authWorstState || available >= params.AccountWriteAmsterdam+authWorstState+newAccountState {
+	if available := params.MaxTxGasRenamedForNitroMerges - alIntrinsic + reservoir; available < params.AccountWriteAmsterdam+authWorstState || available >= params.AccountWriteAmsterdam+authWorstState+newAccountState {
 		t.Fatalf("setup: available runtime gas %d does not isolate recipient charge", available)
 	}
 	cases := []struct {
@@ -435,7 +435,7 @@ func TestEIP2780RecipientOOG(t *testing.T) {
 		{"no-reservoir", setCodeTxGas(0, recipient, 1, intrinsic+params.AccountWriteAmsterdam+authWorstState, []types.SetCodeAuthorization{auth}), intrinsic + params.AccountWriteAmsterdam + authWorstState},
 		// The state reservoir is restored by the halt; only the capped regular
 		// dimension is burnt.
-		{"with-reservoir", setCodeTxGasAL(0, recipient, 1, params.MaxTxGas+reservoir, al, []types.SetCodeAuthorization{auth}), params.MaxTxGas},
+		{"with-reservoir", setCodeTxGasAL(0, recipient, 1, params.MaxTxGasRenamedForNitroMerges+reservoir, al, []types.SetCodeAuthorization{auth}), params.MaxTxGasRenamedForNitroMerges},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -584,14 +584,14 @@ func TestEIP2780RecipientRefill(t *testing.T) {
 	// The pairing precompile rejects this malformed input after the recipient's
 	// account-leaf charge. The excess over MaxTxGas is a state reservoir.
 	recipient := common.BytesToAddress([]byte{8})
-	gas := params.MaxTxGas + newAccountState + 50_000
+	gas := params.MaxTxGasRenamedForNitroMerges + newAccountState + 50_000
 	sdb := mkState(senderAlloc(nil))
 	res, gp, err := applyMsg(t, sdb, callTx(0, recipient, 1, gas, []byte{0}))
 	if err != nil || res.Err == nil {
 		t.Fatalf("result=%v err=%v, want exceptional halt", res, err)
 	}
-	if gp.cumulativeState != 0 || gp.cumulativeRegular != params.MaxTxGas {
-		t.Fatalf("gas = <%d,%d>, want <%d,0> after refill", gp.cumulativeRegular, gp.cumulativeState, params.MaxTxGas)
+	if gp.cumulativeState != 0 || gp.cumulativeRegular != params.MaxTxGasRenamedForNitroMerges {
+		t.Fatalf("gas = <%d,%d>, want <%d,0> after refill", gp.cumulativeRegular, gp.cumulativeState, params.MaxTxGasRenamedForNitroMerges)
 	}
 	if sdb.Exist(recipient) {
 		t.Fatal("empty recipient persisted after halted dispatch")
@@ -795,7 +795,7 @@ func TestEIP2780FirstFrameHaltPreservesPreExecution(t *testing.T) {
 		//
 		// With a reservoir, the reservoir remainder is preserved.
 		{"call/no-reservoir", false, 1_000_000, 1_000_000, 1_000_000 - authWorstState, authWorstState},
-		{"call/with-reservoir", false, params.MaxTxGas + 300_000, params.MaxTxGas + authWorstState, params.MaxTxGas, authWorstState},
+		{"call/with-reservoir", false, params.MaxTxGasRenamedForNitroMerges + 300_000, params.MaxTxGasRenamedForNitroMerges + authWorstState, params.MaxTxGasRenamedForNitroMerges, authWorstState},
 
 		// Creation whose init code halts: no durable account is created, so
 		// the pre-charged account creation is refilled and no state gas
@@ -807,7 +807,7 @@ func TestEIP2780FirstFrameHaltPreservesPreExecution(t *testing.T) {
 		// With a reservoir, the refill makes the reservoir whole again and it
 		// is preserved.
 		{"create/no-reservoir", true, 1_000_000, 1_000_000, 1_000_000, 0},
-		{"create/with-reservoir", true, params.MaxTxGas + 100_000, params.MaxTxGas, params.MaxTxGas, 0},
+		{"create/with-reservoir", true, params.MaxTxGasRenamedForNitroMerges + 100_000, params.MaxTxGasRenamedForNitroMerges, params.MaxTxGasRenamedForNitroMerges, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -905,12 +905,12 @@ func TestEIP2780CreatePreExecutionOOGPreservesReservoir(t *testing.T) {
 
 	// Fill the transaction with accessList, drain the gas and make it
 	// insufficient for account-creation cost.
-	al[0].StorageKeys = make([]common.Hash, (params.MaxTxGas-regularLeft-baseIntrinsic)/perKey)
+	al[0].StorageKeys = make([]common.Hash, (params.MaxTxGasRenamedForNitroMerges-regularLeft-baseIntrinsic)/perKey)
 	alIntrinsic, err := IntrinsicGas(nil, al, nil, senderAddr, nil, new(uint256.Int), rules8037)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if left := params.MaxTxGas - alIntrinsic; left+reservoir >= newAccountState {
+	if left := params.MaxTxGasRenamedForNitroMerges - alIntrinsic; left+reservoir >= newAccountState {
 		t.Fatalf("setup: regular %d + reservoir %d must not cover the creation charge %d", left, reservoir, newAccountState)
 	}
 	alCreateTx := types.MustSignNewTx(senderKey, signer8037,
@@ -919,7 +919,7 @@ func TestEIP2780CreatePreExecutionOOGPreservesReservoir(t *testing.T) {
 			Nonce:      0,
 			To:         nil,
 			Value:      big.NewInt(0),
-			Gas:        params.MaxTxGas + reservoir,
+			Gas:        params.MaxTxGasRenamedForNitroMerges + reservoir,
 			GasFeeCap:  big.NewInt(0),
 			GasTipCap:  big.NewInt(0),
 			AccessList: al,
@@ -935,7 +935,7 @@ func TestEIP2780CreatePreExecutionOOGPreservesReservoir(t *testing.T) {
 
 		// Gas above MaxTxGas: the reservoir survives the halt untouched and
 		// is returned to the sender.
-		{"with-reservoir", alCreateTx, params.MaxTxGas},
+		{"with-reservoir", alCreateTx, params.MaxTxGasRenamedForNitroMerges},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

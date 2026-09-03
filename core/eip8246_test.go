@@ -76,7 +76,7 @@ func TestEIP8246SelfdestructNoBurn(t *testing.T) {
 		b.AddTx(tx)
 	})
 
-	chain, err := NewBlockChain(db, gspec, engine, nil)
+	chain, err := NewBlockChain(db, nil, gspec, engine, nil)
 	if err != nil {
 		t.Fatalf("failed to create chain: %v", err)
 	}
@@ -154,7 +154,7 @@ func TestEIP8246SelfdestructRefunded(t *testing.T) {
 			GasTipCap: newGwei(5),
 		}))
 	})
-	chain, err := NewBlockChain(db, gspec, engine, nil)
+	chain, err := NewBlockChain(db, nil, gspec, engine, nil)
 	if err != nil {
 		t.Fatalf("failed to create chain: %v", err)
 	}
@@ -227,7 +227,7 @@ func TestEIP8246Create2RecreatesBalanceOnly(t *testing.T) {
 			Value:     value,
 		}))
 	})
-	chain, err := NewBlockChain(db, gspec, engine, nil)
+	chain, err := NewBlockChain(db, nil, gspec, engine, nil)
 	if err != nil {
 		t.Fatalf("failed to create chain: %v", err)
 	}

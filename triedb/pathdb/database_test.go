@@ -655,10 +655,7 @@ func TestDatabaseRecoverable(t *testing.T) {
 // chain repair Recoverable returned true while Recover returned
 // errDatabaseWaitSync, so setHeadBeyondRoot tripped a log.Crit.
 func TestRecoverableDisabled(t *testing.T) {
-	maxDiffLayers = 4
-	defer func() { maxDiffLayers = 128 }()
-
-	tester := newTester(t, &testerConfig{layers: 12})
+	tester := newTester(t, &testerConfig{layers: 12, maxDiffLayers: 4})
 	defer tester.release()
 
 	// A state below the disk layer is recoverable while the database is active.
