@@ -568,7 +568,7 @@ func dbPebbleUpgrade(ctx *cli.Context) error {
 	if dbType != rawdb.DBPebble {
 		return fmt.Errorf("database at %s is %s, not pebble", path, dbType)
 	}
-	return pebble.Upgrade(path)
+	return pebble.Upgrade(path, nil)
 }
 
 // dbGet shows the value of a given database key

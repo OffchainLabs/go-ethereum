@@ -29,6 +29,6 @@ func NeedsV1(file string) bool {
 	return false
 }
 
-func Upgrade(file string) error {
+func Upgrade(file string, extraOptions *ExtraOptions) error {
 	return errUnsupported
 }

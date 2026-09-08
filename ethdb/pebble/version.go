@@ -82,7 +82,12 @@ func NeedsV1(file string) bool {
 //
 // Notably, it's not an irreversible upgrade, the database can still be opened with
 // legacy Geth binary.
-func Upgrade(file string) error {
+//
+// extraOptions must carry the same WALDir the database runs with: unflushed
+// writes live in the WAL and are replayed on open, so both the v1 open that
+// ratchets the format and the v2 verification open must find it.
+func Upgrade(file string, extraOptions *ExtraOptions) error {
+	extraOptions = extraOptions.sanitize()
 	exists, ver, err := PeekFormatVersion(file)
 	if err != nil {
 		return err
@@ -116,6 +121,7 @@ func Upgrade(file string) error {
 			{TargetFileSize: 64 * 1024 * 1024, FilterPolicy: v1bloom.FilterPolicy(10)},
 			{TargetFileSize: 128 * 1024 * 1024},
 		},
+		WALDir: extraOptions.WALDir,
 		Logger: panicLogger{},
 	}
 	db, err := pebblev1.Open(file, opt)
@@ -135,6 +141,7 @@ func Upgrade(file string) error {
 	opt2 := &pebblev2.Options{
 		Logger:             panicLogger{},
 		FormatMajorVersion: formatMinV2,
+		WALDir:             extraOptions.WALDir,
 	}
 	db2, err := pebblev2.Open(file, opt2)
 	if err != nil {

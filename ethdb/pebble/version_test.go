@@ -135,3 +135,51 @@ func TestPeekFormatVersionEmpty(t *testing.T) {
 		t.Fatal("expected NeedsV1 to be false for an empty directory")
 	}
 }
+
+// TestUpgradeWALDir verifies that Upgrade honors a separate WAL directory. A
+// write that only reached the WAL must survive the format ratchet and be
+// visible when the database is opened with pebble v2 afterwards.
+func TestUpgradeWALDir(t *testing.T) {
+	dir := t.TempDir()
+	walDir := t.TempDir()
+
+	db, err := pebblev1.Open(dir, &pebblev1.Options{WALDir: walDir})
+	if err != nil {
+		t.Fatalf("failed to create v1 database: %v", err)
+	}
+	if err := db.Set([]byte("foo"), []byte("bar"), pebblev1.Sync); err != nil {
+		db.Close()
+		t.Fatalf("failed to write to v1 database: %v", err)
+	}
+	// Close without flushing so the value exists only in the WAL.
+	if err := db.Close(); err != nil {
+		t.Fatalf("failed to close v1 database: %v", err)
+	}
+	if !NeedsV1(dir) {
+		t.Fatal("expected NeedsV1 to be true before the upgrade")
+	}
+
+	if err := Upgrade(dir, &ExtraOptions{WALDir: walDir}); err != nil {
+		t.Fatalf("Upgrade returned error: %v", err)
+	}
+	if NeedsV1(dir) {
+		t.Fatal("expected NeedsV1 to be false after the upgrade")
+	}
+
+	db2, err := pebblev2.Open(dir, &pebblev2.Options{
+		FormatMajorVersion: formatMinV2,
+		WALDir:             walDir,
+	})
+	if err != nil {
+		t.Fatalf("failed to open upgraded database with v2: %v", err)
+	}
+	defer db2.Close()
+	value, closer, err := db2.Get([]byte("foo"))
+	if err != nil {
+		t.Fatalf("value written before the upgrade is missing: %v", err)
+	}
+	defer closer.Close()
+	if string(value) != "bar" {
+		t.Fatalf("unexpected value: have %q, want %q", value, "bar")
+	}
+}
