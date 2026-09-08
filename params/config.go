@@ -1288,6 +1288,8 @@ func (c *ChainConfig) ActiveSystemContracts(time uint64, currentArbosVersion uin
 	}
 	// When Arbitrum is active, only HISTORY_STORAGE_ADDRESS is available.
 	if c.IsArbitrum() {
+		delete(active, "BUILDER_DEPOSIT_CONTRACT_ADDRESS")
+		delete(active, "BUILDER_EXIT_CONTRACT_ADDRESS")
 		delete(active, "CONSOLIDATION_REQUEST_PREDEPLOY_ADDRESS")
 		delete(active, "DEPOSIT_CONTRACT_ADDRESS")
 		delete(active, "WITHDRAWAL_REQUEST_PREDEPLOY_ADDRESS")
