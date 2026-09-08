@@ -677,7 +677,11 @@ type v1batch struct {
 }
 
 // Put inserts the given value into the batch for later committing.
+// In case ethdb.ErrBatchTooLarge is returned, it is safe to flush the batch and retry putting the key,value pair.
 func (b *v1batch) Put(key, value []byte) error {
+	if err := checkBatchSet(b.b.Len(), key, value); err != nil {
+		return err
+	}
 	if err := b.b.Set(key, value, nil); err != nil {
 		return err
 	}
@@ -686,7 +690,11 @@ func (b *v1batch) Put(key, value []byte) error {
 }
 
 // Delete inserts the key removal into the batch for later committing.
+// In case ethdb.ErrBatchTooLarge is returned, it is safe to flush the batch and retry deleting the key
 func (b *v1batch) Delete(key []byte) error {
+	if err := checkBatchDelete(b.b.Len(), key); err != nil {
+		return err
+	}
 	if err := b.b.Delete(key, nil); err != nil {
 		return err
 	}
