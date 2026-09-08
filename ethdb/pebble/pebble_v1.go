@@ -14,6 +14,8 @@
 // You should have received a copy of the GNU Lesser General Public License
 // along with the go-ethereum library. If not, see <http://www.gnu.org/licenses/>.
 
+//go:build (arm64 || amd64) && !openbsd
+
 // Legacy pebble v1 wrapper. This file mirrors pebble.go but with V1-prefixed
 // types so that it can coexist alongside a future v2 variant in the same package.
 
