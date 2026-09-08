@@ -1269,6 +1269,17 @@ func (st *stateTransition) chargeCallRecipientEIP2780(value *uint256.Int) bool {
 //     refund and the EIP-7623 calldata floor.
 //   - Charges the block gas pool (2D under Amsterdam, scalar pre-Amsterdam).
 //   - Refunds the leftover gas to the sender as ETH.
+//
+// Returns the receipt-level tx_gas_used, the pre-refund peak (consumed
+// by gas-estimation callers via ExecutionResult.MaxUsedGas), the leftover
+// gas (consumed by the Arbitrum EndTxHook), and the multigas usage updated
+// with the refund and calldata-floor bookkeeping. UsedStateGas should never
+// become negative in the top-most frame, since state-gas refunds occur only
+// when state creation is reverted within the same transaction and clearing
+// pre-existing state is never refunded.
+//
+// Arbitrum: gas held by the ProcessingHook is returned to the leftover up
+// front and never counts as used.
 func (st *stateTransition) settleGas(rules params.Rules, floorDataGas uint64, usedMultiGas multigas.MultiGas) (uint64, uint64, uint64, multigas.MultiGas, error) {
 	if st.gasRemaining.UsedStateGas < 0 {
 		return 0, 0, 0, usedMultiGas, fmt.Errorf("negative topmost frame state gas usage, %d", st.gasRemaining.UsedStateGas)
