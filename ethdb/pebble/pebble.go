@@ -360,6 +360,11 @@ func New(file string, cache int, handles int, namespace string, readonly bool, e
 	// ExtraOptions.Experimental.MaxWriterConcurrency and ForceWriterParallelism
 	// have no pebble v2 equivalent (sstable writer parallelism is managed
 	// automatically); they only apply when the database is opened via pebble v1.
+	if extraOptions.Experimental.MaxWriterConcurrency != 0 || extraOptions.Experimental.ForceWriterParallelism {
+		logger.Warn("Ignoring writer parallelism options unsupported by pebble v2",
+			"maxWriterConcurrency", extraOptions.Experimental.MaxWriterConcurrency,
+			"forceWriterParallelism", extraOptions.Experimental.ForceWriterParallelism)
+	}
 
 	// Open the db and recover any potential corruptions
 	innerDB, err := pebble.Open(file, opt)
