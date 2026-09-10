@@ -198,17 +198,20 @@ func (l panicLogger) Fatalf(format string, args ...interface{}) {
 	panic(fmt.Errorf("fatal: "+format, args...))
 }
 
-// New returns a wrapped pebble DB object. The namespace is the prefix that the
-// metrics reporting should use for surfacing internal stats.
-func New(file string, cache int, handles int, namespace string, readonly bool, extraOptions *ExtraOptions) (*Database, error) {
-	extraOptions = extraOptions.sanitize()
-	// Pebble v2 fixes the level count at 7 and configures the per-level target
-	// file sizes separately from the other level options. NoFilterPolicy must
-	// be set explicitly where no bloom filter is wanted: a nil FilterPolicy
-	// inherits the previous level's policy in v2.
+// translateLevels converts the configured per-level options into the fixed
+// seven-level arrays pebble v2 expects. Pebble v2 configures target file sizes
+// separately from the other level options, and NoFilterPolicy must be set
+// explicitly where no bloom filter is wanted: a nil FilterPolicy inherits the
+// previous level's policy.
+//
+// Levels beyond the last configured one follow pebble v1's Options.Level
+// semantics: they reuse the last configured block options, and their target
+// file size doubles per level. The trailing target sizes are left at zero so
+// pebble v2's EnsureDefaults fills each one with twice its predecessor.
+func translateLevels(configured []ExtraLevelOptions) ([7]pebble.LevelOptions, [7]int64, error) {
 	var levels [7]pebble.LevelOptions
 	var targetFileSizes [7]int64
-	if len(extraOptions.Levels) == 0 {
+	if len(configured) == 0 {
 		targetFileSizes = [7]int64{
 			2 * 1024 * 1024,
 			4 * 1024 * 1024,
@@ -223,26 +226,38 @@ func New(file string, cache int, handles int, namespace string, readonly bool, e
 		}
 		// Pebble doesn't use the Bloom filter at the last level for read efficiency.
 		levels[len(levels)-1].FilterPolicy = pebble.NoFilterPolicy
-	} else {
-		if len(extraOptions.Levels) > len(levels) {
-			return nil, fmt.Errorf("pebble supports at most %d levels, got %d", len(levels), len(extraOptions.Levels))
+		return levels, targetFileSizes, nil
+	}
+	if len(configured) > len(levels) {
+		return levels, targetFileSizes, fmt.Errorf("pebble supports at most %d levels, got %d", len(levels), len(configured))
+	}
+	last := len(configured) - 1
+	for i := range levels {
+		level := configured[min(i, last)]
+		levels[i] = pebble.LevelOptions{
+			BlockSize:      level.BlockSize,
+			IndexBlockSize: level.IndexBlockSize,
+			FilterPolicy:   bloom.FilterPolicy(10),
 		}
-		// The last configured level's options apply to all subsequent levels,
-		// matching the semantics pebble v1 gave its level slice.
-		for i := range levels {
-			level := extraOptions.Levels[min(i, len(extraOptions.Levels)-1)]
-			levels[i] = pebble.LevelOptions{
-				BlockSize:      level.BlockSize,
-				IndexBlockSize: level.IndexBlockSize,
-				FilterPolicy:   bloom.FilterPolicy(10),
-			}
+		if i <= last {
 			targetFileSizes[i] = level.TargetFileSize
-			// don't use the Bloom filter at the last configured level and
-			// beyond, for read efficiency
-			if i >= len(extraOptions.Levels)-1 {
-				levels[i].FilterPolicy = pebble.NoFilterPolicy
-			}
 		}
+		// don't use the Bloom filter at the last configured level and
+		// beyond, for read efficiency
+		if i >= last {
+			levels[i].FilterPolicy = pebble.NoFilterPolicy
+		}
+	}
+	return levels, targetFileSizes, nil
+}
+
+// New returns a wrapped pebble DB object. The namespace is the prefix that the
+// metrics reporting should use for surfacing internal stats.
+func New(file string, cache int, handles int, namespace string, readonly bool, extraOptions *ExtraOptions) (*Database, error) {
+	extraOptions = extraOptions.sanitize()
+	levels, targetFileSizes, err := translateLevels(extraOptions.Levels)
+	if err != nil {
+		return nil, err
 	}
 
 	// Ensure we have some minimal caching and file guarantees
