@@ -208,6 +208,9 @@ type Config struct {
 	// BatchResponseMaxSize is the maximum number of bytes returned from a batched rpc call.
 	BatchResponseMaxSize int `toml:",omitempty"`
 
+	// HTTPBodyLimit is the maximum size (in bytes) of an HTTP request body.
+	HTTPBodyLimit int `toml:",omitempty"`
+
 	// JWTSecret is the path to the hex-encoded jwt secret.
 	JWTSecret string `toml:",omitempty"`
 
@@ -216,9 +219,6 @@ type Config struct {
 
 	// Configures database engine used by the node.
 	DBEngine string `toml:",omitempty"`
-
-	// HTTPBodyLimit is the maximum number of bytes allowed in the HTTP request body.
-	HTTPBodyLimit int `toml:",omitempty"`
 
 	// WSReadLimit is the maximum number of bytes allowed in the websocket request body.
 	WSReadLimit int64 `toml:",omitempty"`

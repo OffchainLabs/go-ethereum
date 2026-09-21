@@ -548,6 +548,29 @@ func gasCallCodeIntrinsic(evm *EVM, contract *Contract, stack *Stack, mem *Memor
 	return multiGas, nil
 }
 
+// gasCallCodeIntrinsic8038 mirrors gasCallCodeIntrinsic but charges the
+// re-priced CALL_VALUE (ACCOUNT_WRITE + CALL_STIPEND) on value transfers per
+// EIP-8038. CALLCODE executes in the caller's context, so it never creates a
+// new account and has no state-gas component.
+func gasCallCodeIntrinsic8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+	memoryMultiGas, err := memoryGasCost(mem, memorySize)
+	if err != nil {
+		return multigas.ZeroGas(), err
+	}
+	var (
+		multiGas = multigas.ZeroGas()
+		overflow bool
+	)
+	if stack.back(2).Sign() != 0 && !evm.chainRules.IsEIP4762 {
+		multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindComputation, params.CallValueTransferAmsterdam)
+	}
+	multiGas, overflow = multiGas.SafeAdd(memoryMultiGas)
+	if overflow {
+		return multigas.ZeroGas(), ErrGasUintOverflow
+	}
+	return multiGas, nil
+}
+
 func gasDelegateCallIntrinsic(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
 	return memoryGasCost(mem, memorySize)
 }
@@ -590,7 +613,117 @@ func gasSelfdestruct(evm *EVM, contract *Contract, stack *Stack, mem *Memory, me
 	return multiGas, nil
 }
 
-func gasSelfdestruct8037(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasCreateEip8037(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+	if evm.readOnly {
+		return multigas.ZeroGas(), ErrWriteProtection
+	}
+	multiGas, err := memoryGasCost(mem, memorySize)
+	if err != nil {
+		return multigas.ZeroGas(), err
+	}
+	size, overflow := stack.back(2).Uint64WithOverflow()
+	if overflow {
+		return multigas.ZeroGas(), ErrGasUintOverflow
+	}
+	if err := CheckMaxInitCodeSize(&evm.chainRules, size); err != nil {
+		return multigas.ZeroGas(), err
+	}
+	// Since size <= MaxInitCodeSizeAmsterdam, these multiplications cannot overflow
+	words := (size + 31) / 32
+	wordGas := params.InitCodeWordGas * words
+
+	if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindComputation, wordGas); overflow {
+		return multigas.ZeroGas(), ErrGasUintOverflow
+	}
+	// The account-creation state gas is not part of the opcode cost: it is
+	// charged conditionally at the destination access, in the creating frame,
+	// right before the 63/64ths split (see opCreate).
+	return multiGas, nil
+}
+
+func gasCreate2Eip8037(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+	if evm.readOnly {
+		return multigas.ZeroGas(), ErrWriteProtection
+	}
+	multiGas, err := memoryGasCost(mem, memorySize)
+	if err != nil {
+		return multigas.ZeroGas(), err
+	}
+	size, overflow := stack.back(2).Uint64WithOverflow()
+	if overflow {
+		return multigas.ZeroGas(), ErrGasUintOverflow
+	}
+	if err := CheckMaxInitCodeSize(&evm.chainRules, size); err != nil {
+		return multigas.ZeroGas(), err
+	}
+	// Since size <= MaxInitCodeSizeAmsterdam, these multiplications cannot overflow
+	words := (size + 31) / 32
+
+	// CREATE2 charges both InitCodeWordGas (EIP-3860) and Keccak256WordGas
+	// (for address hashing).
+	wordGas := (params.InitCodeWordGas + params.Keccak256WordGas) * words
+
+	if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindComputation, wordGas); overflow {
+		return multigas.ZeroGas(), ErrGasUintOverflow
+	}
+	// The account-creation state gas is not part of the opcode cost: it is
+	// charged conditionally at the destination access, in the creating frame,
+	// right before the 63/64ths split (see opCreate2).
+	return multiGas, nil
+}
+
+// regularGasCall8038 is the intrinsic regular-gas calculator for CALL in
+// Amsterdam. It computes memory expansion plus the re-priced CALL_VALUE
+// (ACCOUNT_WRITE + CALL_STIPEND) on value transfers, but excludes new account
+// creation, which is handled as state gas by stateGasCall8037.
+func regularGasCall8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (uint64, error) {
+	var (
+		gas            uint64
+		transfersValue = !stack.back(2).IsZero()
+	)
+	if evm.readOnly && transfersValue {
+		return 0, ErrWriteProtection
+	}
+	memoryGas, err := memoryGasCost(mem, memorySize)
+	if err != nil {
+		return 0, err
+	}
+	var transferGas uint64
+	if transfersValue && !evm.chainRules.IsEIP4762 {
+		transferGas = params.CallValueTransferAmsterdam
+	}
+	var overflow bool
+	if gas, overflow = math.SafeAdd(memoryGas.SingleGas(), transferGas); overflow {
+		return 0, ErrGasUintOverflow
+	}
+	return gas, nil
+}
+
+// stateGasCall8037 is the stateful gas calculator for CALL in Amsterdam (EIP-8037).
+// It only returns the state-dependent gas (account creation as state gas).
+// Memory gas, transfer gas, and callGas are handled by gasCallStateless and
+// makeCallVariantGasCall.
+func stateGasCall8037(evm *EVM, contract *Contract, stack *Stack) (uint64, error) {
+	var (
+		gas            uint64
+		transfersValue = !stack.back(2).IsZero()
+		address        = common.Address(stack.back(1).Bytes20())
+	)
+	// Important: use StateDB.Empty instead of !StateDB.Exist. An account may exist
+	// in the current state yet still be considered non-existent by EIP-161 if its
+	// nonce, balance, and code are all zero. Such accounts can appear temporarily
+	// during execution (e.g. via SELFDESTRUCT) and are removed at tx end.
+	//
+	// Funding such an account makes it permanent state growth and must be charged.
+	if transfersValue && evm.StateDB.Empty(address) {
+		gas += params.AccountCreationSize * evm.Context.CostPerStateByte
+	}
+	return gas, nil
+}
+
+// gasSelfdestruct8037And8038 implements the SELFDESTRUCT gas charging under
+// the EIP8037 and EIP-8038.
+func gasSelfdestruct8037And8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
 	if evm.readOnly {
 		return multigas.ZeroGas(), ErrWriteProtection
 	}
@@ -599,11 +732,11 @@ func gasSelfdestruct8037(evm *EVM, contract *Contract, stack *Stack, mem *Memory
 		address  = common.Address(stack.peek().Bytes20())
 	)
 	if !evm.StateDB.AddressInAccessList(address) {
-		// If the caller cannot afford the cost, this change will be rolled back
+		// If the caller cannot afford the cost, this change will be rolled back.
 		evm.StateDB.AddAddressToAccessList(address)
-		multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindStorageAccessRead, params.ColdAccountAccessCostEIP2929)
+		multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindStorageAccessRead, params.ColdAccountAccessAmsterdam)
 	}
-	// Check we have enough regular gas before we add the address to the BAL
+	// Check we have enough regular gas before we add the address to the BAL.
 	if contract.Gas.RegularGas < multiGas.SingleGas() {
 		return multiGas, ErrOutOfGas
 	}
@@ -614,77 +747,72 @@ func gasSelfdestruct8037(evm *EVM, contract *Contract, stack *Stack, mem *Memory
 	//
 	// Funding such an account makes it permanent state growth and must be charged.
 	if evm.StateDB.Empty(address) && evm.StateDB.GetBalance(contract.Address()).Sign() != 0 {
+		multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindStorageAccessWrite, params.AccountWriteAmsterdam)
 		multiGas = multiGas.WithStateGas(params.AccountCreationSize * evm.Context.CostPerStateByte)
 	}
 	return multiGas, nil
 }
 
-func gasSStore8037(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+// gasSStore8037And8038 implements the SSTORE gas charging under EIP-8037 and
+// EIP-8038.
+func gasSStore8037And8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
 	if evm.readOnly {
 		return multigas.ZeroGas(), ErrWriteProtection
 	}
-	// If we fail the minimum gas availability invariant, fail (0)
+	// If we fail the minimum gas availability invariant, fail (0).
 	if contract.Gas.RegularGas <= params.SstoreSentryGasEIP2200 {
 		return multigas.ZeroGas(), errors.New("not enough gas for reentrancy sentry")
 	}
-	// Gas sentry honoured, do the actual gas calculation based on the stored value
 	var (
-		y, x              = stack.back(1), stack.peek()
-		slot              = common.Hash(x.Bytes32())
-		current, original = evm.StateDB.GetStateAndCommittedState(contract.Address(), slot)
-		multiGas          = multigas.ZeroGas()
+		y, x     = stack.back(1), stack.peek()
+		slot     = common.Hash(x.Bytes32())
+		stateSet = params.StorageCreationSize * evm.Context.CostPerStateByte
 	)
 	// Check slot presence in the access list
-	if _, slotPresent := evm.StateDB.SlotInAccessList(contract.Address(), slot); !slotPresent {
-		multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindStorageAccessRead, params.ColdSloadCostEIP2929)
-		// If the caller cannot afford the cost, this change will be rolled back
+	access := multigas.ComputationGas(params.WarmStorageAccessAmsterdam)
+	_, slotPresent := evm.StateDB.SlotInAccessList(contract.Address(), slot)
+	if !slotPresent {
+		access = multigas.MultiGasFromPairs(
+			multigas.Pair{Kind: multigas.ResourceKindStorageAccessRead, Amount: params.ColdStorageAccessAmsterdam - params.WarmStorageAccessAmsterdam},
+			multigas.Pair{Kind: multigas.ResourceKindComputation, Amount: params.WarmStorageAccessAmsterdam},
+		)
+	}
+	// Check access cost affordability before reading slot
+	if contract.Gas.RegularGas < access.SingleGas() {
+		return multigas.ZeroGas(), errors.New("not enough gas for slot access")
+	}
+	if !slotPresent {
 		evm.StateDB.AddSlotToAccessList(contract.Address(), slot)
 	}
-	value := common.Hash(y.Bytes32())
-
+	// Read the slot value for gas cost measurement
+	var (
+		value             = common.Hash(y.Bytes32())
+		current, original = evm.StateDB.GetStateAndCommittedState(contract.Address(), slot)
+	)
 	if current == value { // noop (1)
-		// EIP 2200 original clause:
-		//		return params.SloadGasEIP2200, nil
-		return multiGas.SaturatingIncrement(multigas.ResourceKindComputation, params.WarmStorageReadCostEIP2929), nil // SLOAD_GAS
+		return access, nil
 	}
-	if original == current {
+	if original == current { // first change of the slot (2.1)
 		if original == (common.Hash{}) { // create slot (2.1.1)
-			multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindStorageAccessWrite, params.SstoreResetGasEIP2200-params.ColdSloadCostEIP2929)
-			return multiGas.WithStateGas(params.StorageCreationSize * evm.Context.CostPerStateByte), nil
+			return access.SaturatingIncrement(multigas.ResourceKindStorageAccessWrite, params.StorageWriteAmsterdam).WithStateGas(stateSet), nil
 		}
 		if value == (common.Hash{}) { // delete slot (2.1.2b)
-			evm.StateDB.AddRefund(params.SstoreClearsScheduleRefundEIP3529)
+			evm.StateDB.AddRefund(params.StorageClearRefundAmsterdam)
 		}
-		// EIP-2200 original clause:
-		//		return params.SstoreResetGasEIP2200, nil // write existing slot (2.1.2)
-		return multiGas.SaturatingIncrement(multigas.ResourceKindStorageAccessWrite, params.SstoreResetGasEIP2200-params.ColdSloadCostEIP2929), nil // write existing slot (2.1.2)
+		return access.SaturatingIncrement(multigas.ResourceKindStorageAccessWrite, params.StorageWriteAmsterdam), nil // write existing slot (2.1.2)
 	}
 	if original != (common.Hash{}) {
 		if current == (common.Hash{}) { // recreate slot (2.2.1.1)
-			evm.StateDB.SubRefund(params.SstoreClearsScheduleRefundEIP3529)
+			evm.StateDB.SubRefund(params.StorageClearRefundAmsterdam)
 		} else if value == (common.Hash{}) { // delete slot (2.2.1.2)
-			evm.StateDB.AddRefund(params.SstoreClearsScheduleRefundEIP3529)
+			evm.StateDB.AddRefund(params.StorageClearRefundAmsterdam)
 		}
 	}
-	if original == value {
+	if original == value { // reset to original value (2.2.2)
 		if original == (common.Hash{}) { // reset to original inexistent slot (2.2.2.1)
-			// EIP-8037 point (2): refund state gas directly to the reservoir
-			// at the SSTORE restoration point (0→x→0 in same tx); not to the
-			// refund counter, which is capped at gas_used/5.
-			contract.Gas.RefundState(params.StorageCreationSize * evm.Context.CostPerStateByte)
-
-			// Regular portion of the refund still goes through the refund counter.
-			evm.StateDB.AddRefund(params.SstoreResetGasEIP2200 - params.ColdSloadCostEIP2929 - params.WarmStorageReadCostEIP2929)
-		} else { // reset to original existing slot (2.2.2.2)
-			// EIP 2200 Original clause:
-			//	evm.StateDB.AddRefund(params.SstoreResetGasEIP2200 - params.SloadGasEIP2200)
-			// - SSTORE_RESET_GAS redefined as (5000 - COLD_SLOAD_COST)
-			// - SLOAD_GAS redefined as WARM_STORAGE_READ_COST
-			// Final: (5000 - COLD_SLOAD_COST) - WARM_STORAGE_READ_COST
-			evm.StateDB.AddRefund((params.SstoreResetGasEIP2200 - params.ColdSloadCostEIP2929) - params.WarmStorageReadCostEIP2929)
+			contract.Gas.RefundState(stateSet)
 		}
+		evm.StateDB.AddRefund(params.StorageWriteAmsterdam)
 	}
-	// EIP-2200 original clause:
-	//return params.SloadGasEIP2200, nil // dirty update (2.2)
-	return multiGas.SaturatingIncrement(multigas.ResourceKindComputation, params.WarmStorageReadCostEIP2929), nil // dirty update (2.2)
+	return access, nil // dirty update (2.2)
 }
