@@ -107,7 +107,7 @@ func payloadVersion(config *params.ChainConfig, time uint64, header *types.Heade
 	switch config.LatestFork(time, types.DeserializeHeaderExtraInformation(header).ArbOSFormatVersion) {
 	case forks.Amsterdam:
 		return engine.PayloadV4
-	case forks.BPO5, forks.BPO4, forks.BPO3, forks.BPO2, forks.BPO1, forks.Osaka, forks.Prague, forks.Cancun:
+	case forks.Bogota, forks.BPO5, forks.BPO4, forks.BPO3, forks.BPO2, forks.BPO1, forks.Osaka, forks.Prague, forks.Cancun:
 		return engine.PayloadV3
 	case forks.Paris, forks.Shanghai:
 		return engine.PayloadV2

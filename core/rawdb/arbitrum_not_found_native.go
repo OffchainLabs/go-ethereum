@@ -22,11 +22,15 @@ package rawdb
 import (
 	"errors"
 
-	"github.com/cockroachdb/pebble"
+	pebblev1 "github.com/cockroachdb/pebble"
+	pebblev2 "github.com/cockroachdb/pebble/v2"
 	"github.com/ethereum/go-ethereum/ethdb/memorydb"
 	"github.com/syndtr/goleveldb/leveldb"
 )
 
 func IsDbErrNotFound(err error) bool {
-	return errors.Is(err, leveldb.ErrNotFound) || errors.Is(err, pebble.ErrNotFound) || errors.Is(err, memorydb.ErrMemorydbNotFound)
+	return errors.Is(err, leveldb.ErrNotFound) ||
+		errors.Is(err, pebblev1.ErrNotFound) ||
+		errors.Is(err, pebblev2.ErrNotFound) ||
+		errors.Is(err, memorydb.ErrMemorydbNotFound)
 }

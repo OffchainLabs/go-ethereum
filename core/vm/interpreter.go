@@ -205,7 +205,7 @@ func (evm *EVM) Run(contract *Contract, input []byte, readOnly bool) (ret []byte
 			return nil, &ErrStackOverflow{stackLen: sLen, limit: operation.maxStack}
 		}
 		// for tracing: this gas consumption event is emitted below in the debug section.
-		if !contract.chargeRegular(cost, nil, tracing.GasChangeIgnored) {
+		if !contract.Gas.ChargeRegularOnly(cost) {
 			return nil, ErrOutOfGas
 		}
 		addConstantMultiGas(&contract.UsedMultiGas, cost, op)
@@ -236,12 +236,11 @@ func (evm *EVM) Run(contract *Contract, input []byte, readOnly bool) (ret []byte
 			if err != nil {
 				return nil, fmt.Errorf("%w: %v", ErrOutOfGas, err)
 			}
-			// EIP-8037: charge regular gas before state gas. The state charge
-			// is a no-op when the state cost is 0 (e.g., pre-Amsterdam).
-			if !contract.chargeRegular(dynamicCost, nil, tracing.GasChangeIgnored) {
-				return nil, ErrOutOfGas
-			}
-			if !contract.chargeState(multigasDynamicCost.GetStateGas(), nil, tracing.GasChangeIgnored) {
+			if stateGas := multigasDynamicCost.GetStateGas(); stateGas == 0 {
+				if !contract.Gas.ChargeRegularOnly(dynamicCost) {
+					return nil, ErrOutOfGas
+				}
+			} else if !contract.Gas.charge(GasCosts{RegularGas: dynamicCost, StateGas: stateGas}) {
 				return nil, ErrOutOfGas
 			}
 			contract.UsedMultiGas.SaturatingAddInto(multigasDynamicCost)

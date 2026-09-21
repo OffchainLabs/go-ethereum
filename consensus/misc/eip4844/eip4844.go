@@ -74,9 +74,6 @@ func latestBlobConfig(cfg *params.ChainConfig, time uint64) (BlobConfig, error) 
 	case cfg.IsBPO1(london, time) && s.BPO1 != nil:
 		bc = s.BPO1
 	// we can use 0 here because arbitrum doesn't support Blob transactions.
-	case cfg.IsOsaka(london, time, 0) && s.Osaka != nil:
-		bc = s.Osaka
-	// we can use 0 here because arbitrum doesn't support Blob transactions.
 	case cfg.IsPrague(london, time, 0) && s.Prague != nil:
 		bc = s.Prague
 	// we can use 0 here because arbitrum doesn't support Blob transactions.
