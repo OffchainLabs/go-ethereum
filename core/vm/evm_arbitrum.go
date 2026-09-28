@@ -54,7 +54,10 @@ type TxProcessingHook interface {
 	NonrefundableGas() uint64
 	CollectTips() bool
 	PosterGas() uint64
-	EndTxHook(totalGasUsed uint64, evmSuccess bool)
+	// EndTxHook runs after gas settlement. gasLeft is the gas returned to the
+	// sender, gasUsedBeforeRefund is the gas charged before the EIP-3529 refund
+	// was applied, and gasRefund is that refund.
+	EndTxHook(gasLeft uint64, gasUsedBeforeRefund uint64, gasRefund uint64, evmSuccess bool)
 	ScheduledTxes() types.Transactions
 	L1BlockNumber(blockCtx BlockContext) (uint64, error)
 	L1BlockHash(blockCtx BlockContext, l1BlocKNumber uint64) (common.Hash, error)
@@ -89,7 +92,7 @@ func (p DefaultTxProcessor) CollectTips() bool { return true }
 
 func (p DefaultTxProcessor) PosterGas() uint64 { return 0 }
 
-func (p DefaultTxProcessor) EndTxHook(_ uint64, _ bool) {}
+func (p DefaultTxProcessor) EndTxHook(_ uint64, _ uint64, _ uint64, _ bool) {}
 
 func (p DefaultTxProcessor) ScheduledTxes() types.Transactions {
 	return types.Transactions{}

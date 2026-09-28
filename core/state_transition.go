@@ -1003,7 +1003,7 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 	}
 
 	// Settle down the gas usage and refund the ETH back if any remaining
-	gasUsed, peakUsed, gasLeft, err := st.settleGas(rules, floorDataGas)
+	gasUsed, peakUsed, gasLeft, gasUsedBeforeRefund, gasRefund, err := st.settleGas(rules, floorDataGas)
 	if err != nil {
 		return nil, err
 	}
@@ -1043,7 +1043,7 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 		tracer.CaptureArbitrumTransfer(nil, &tipReceipient, tipAmount, false, tracing.BalanceIncreaseRewardTransactionFee)
 	}
 
-	st.evm.ProcessingHook.EndTxHook(gasLeft, vmerr == nil)
+	st.evm.ProcessingHook.EndTxHook(gasLeft, gasUsedBeforeRefund, gasRefund, vmerr == nil)
 
 	// Arbitrum: record self destructs
 	if tracer := st.evm.Config.Tracer; tracer != nil && tracer.CaptureArbitrumTransfer != nil {
@@ -1256,9 +1256,9 @@ func (st *stateTransition) chargeCallRecipientEIP2780(value *uint256.Int) bool {
 //
 // Arbitrum: gas held by the ProcessingHook is returned to the leftover up
 // front and never counts as used.
-func (st *stateTransition) settleGas(rules params.Rules, floorDataGas uint64) (gasUsed, peakUsed, gasLeft uint64, err error) {
+func (st *stateTransition) settleGas(rules params.Rules, floorDataGas uint64) (gasUsed, peakUsed, gasLeft, gasUsedBeforeRefund, refund uint64, err error) {
 	if st.gasRemaining.UsedStateGas < 0 {
-		return 0, 0, 0, fmt.Errorf("negative topmost frame state gas usage, %d", st.gasRemaining.UsedStateGas)
+		return 0, 0, 0, 0, 0, fmt.Errorf("negative topmost frame state gas usage, %d", st.gasRemaining.UsedStateGas)
 	}
 	txStateGas := uint64(st.gasRemaining.UsedStateGas)
 
@@ -1267,15 +1267,15 @@ func (st *stateTransition) settleGas(rules params.Rules, floorDataGas uint64) (g
 	// tx_state_gas = tx_output.execution_state_gas_used
 	// tx_regular_gas = max(tx_gas_used_before_refund - tx_state_gas, calldata_floor_gas_cost)
 	gasLeft = st.gasRemaining.RegularGas + st.gasRemaining.StateGas + st.evm.ProcessingHook.HeldGas()
-	gasUsedBeforeRefund := st.msg.GasLimit - gasLeft
+	gasUsedBeforeRefund = st.msg.GasLimit - gasLeft
 
 	if gasUsedBeforeRefund < txStateGas {
-		return 0, 0, 0, fmt.Errorf("negative topmost frame regular gas usage, total: %d, state: %d", gasUsedBeforeRefund, txStateGas)
+		return 0, 0, 0, 0, 0, fmt.Errorf("negative topmost frame regular gas usage, total: %d, state: %d", gasUsedBeforeRefund, txStateGas)
 	}
 	txRegularGas := max(gasUsedBeforeRefund-txStateGas, floorDataGas)
 
 	// EIP-3529: tx_gas_refund = min(tx_gas_used_before_refund/5, refund_counter).
-	refund := st.calcRefund(gasUsedBeforeRefund)
+	refund = st.calcRefund(gasUsedBeforeRefund)
 	if st.evm.Config.Tracer.HasGasHook() {
 		st.evm.Config.Tracer.EmitGasChange(tracing.Gas{Regular: gasLeft}, tracing.Gas{Regular: gasLeft + refund}, tracing.GasChangeTxRefunds)
 	}
@@ -1297,11 +1297,11 @@ func (st *stateTransition) settleGas(rules params.Rules, floorDataGas uint64) (g
 	// Settle down the final gas consumption in the block-level pool
 	if rules.IsAmsterdam {
 		if err = st.gp.ChargeGasAmsterdam(txRegularGas, txStateGas, gasUsed); err != nil {
-			return 0, 0, 0, err
+			return 0, 0, 0, 0, 0, err
 		}
 	} else {
 		if err = st.gp.ChargeGasLegacy(gasLeft, gasUsed); err != nil {
-			return 0, 0, 0, err
+			return 0, 0, 0, 0, 0, err
 		}
 	}
 
@@ -1320,7 +1320,7 @@ func (st *stateTransition) settleGas(rules params.Rules, floorDataGas uint64) (g
 		refund := new(uint256.Int).Mul(uint256.NewInt(gasLeft), st.msg.GasPrice)
 		tracer.CaptureArbitrumTransfer(nil, &st.msg.From, refund.ToBig(), false, tracing.BalanceIncreaseGasReturn)
 	}
-	return gasUsed, peakUsed, gasLeft, nil
+	return gasUsed, peakUsed, gasLeft, gasUsedBeforeRefund, refund, nil
 }
 
 // validateAuthorization validates an EIP-7702 authorization against the state.
