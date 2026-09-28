@@ -22,7 +22,6 @@ import (
 	"math"
 	"math/big"
 
-	"github.com/ethereum/go-ethereum/arbitrum/multigas"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/rawdb"
 	"github.com/ethereum/go-ethereum/core/state"
@@ -47,8 +46,6 @@ type ExecutionResult struct {
 	ScheduledTxes types.Transactions
 	// Arbitrum: the contract deployed from the top-level transaction, or nil if not a contract creation tx
 	TopLevelDeployed *common.Address
-	// Arbitrum: total used multi-dimensional gas
-	UsedMultiGas multigas.MultiGas
 }
 
 // Unwrap returns the internal evm error which allows us for further
@@ -95,32 +92,23 @@ func (e *ErrFilteredOnChain) Unwrap() error {
 
 // IntrinsicGas computes the 'intrinsic gas' for a message with the given data.
 func IntrinsicGas(data []byte, accessList types.AccessList, authList []types.SetCodeAuthorization, from common.Address, to *common.Address, value *uint256.Int, rules params.Rules) (uint64, error) {
-	multiGas, err := IntrinsicMultiGas(data, accessList, authList, from, to, value, rules)
-	if err != nil {
-		return 0, err
-	}
-	return multiGas.SingleGas(), nil
-}
-
-// IntrinsicMultiGas returns the intrinsic gas as a multi-gas.
-func IntrinsicMultiGas(data []byte, accessList types.AccessList, authList []types.SetCodeAuthorization, from common.Address, to *common.Address, value *uint256.Int, rules params.Rules) (multigas.MultiGas, error) {
 	isContractCreation := to == nil
 
 	// Set the starting gas for the raw transaction
-	var gas multigas.MultiGas
+	var gas uint64
 	if rules.IsAmsterdam {
-		gas.SaturatingIncrementInto(multigas.ResourceKindComputation, intrinsicBaseGasEIP2780(from, to, value))
+		gas = intrinsicBaseGasEIP2780(from, to, value)
 	} else if isContractCreation && rules.IsHomestead {
-		gas.SaturatingIncrementInto(multigas.ResourceKindComputation, params.TxGasContractCreation)
+		gas = params.TxGasContractCreation
 	} else {
-		gas.SaturatingIncrementInto(multigas.ResourceKindComputation, params.TxGas)
+		gas = params.TxGas
 	}
 	// Add gas for authorizations
 	if authList != nil {
 		if rules.IsAmsterdam {
-			gas.SaturatingIncrementInto(multigas.ResourceKindComputation, uint64(len(authList))*params.RegularPerAuthBaseCost)
+			gas += uint64(len(authList)) * params.RegularPerAuthBaseCost
 		} else {
-			gas.SaturatingIncrementInto(multigas.ResourceKindStorageGrowth, uint64(len(authList))*params.CallNewAccountGas)
+			gas += uint64(len(authList)) * params.CallNewAccountGas
 		}
 	}
 	// Bump the required gas by the amount of transactional data
@@ -135,29 +123,26 @@ func IntrinsicMultiGas(data []byte, accessList types.AccessList, authList []type
 		if rules.IsIstanbul {
 			nonZeroGas = params.TxDataNonZeroGasEIP2028
 		}
-		if (math.MaxUint64-gas.SingleGas())/nonZeroGas < nz {
-			return multigas.ZeroGas(), ErrGasUintOverflow
+		if (math.MaxUint64-gas)/nonZeroGas < nz {
+			return 0, ErrGasUintOverflow
 		}
-		gas.SaturatingIncrementInto(multigas.ResourceKindL2Calldata, nz*nonZeroGas)
+		gas += nz * nonZeroGas
 
-		if (math.MaxUint64-gas.SingleGas())/params.TxDataZeroGas < z {
-			return multigas.ZeroGas(), ErrGasUintOverflow
+		if (math.MaxUint64-gas)/params.TxDataZeroGas < z {
+			return 0, ErrGasUintOverflow
 		}
-		gas.SaturatingIncrementInto(multigas.ResourceKindL2Calldata, z*params.TxDataZeroGas)
+		gas += z * params.TxDataZeroGas
 
 		if isContractCreation && rules.IsShanghai {
 			lenWords := toWordSize(dataLen)
-			if (math.MaxUint64-gas.SingleGas())/params.InitCodeWordGas < lenWords {
-				return multigas.ZeroGas(), ErrGasUintOverflow
+			if (math.MaxUint64-gas)/params.InitCodeWordGas < lenWords {
+				return 0, ErrGasUintOverflow
 			}
-			gas.SaturatingIncrementInto(multigas.ResourceKindComputation, lenWords*params.InitCodeWordGas)
+			gas += lenWords * params.InitCodeWordGas
 		}
 	}
 	// Add the gas for accessList
 	if accessList != nil {
-		// Access lists (EIP-2930) pre-warm addresses and storage keys so that subsequent reads
-		// are cheaper. This is a pre-paid read access fee — no persistent state is modified.
-		// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
 		addresses := uint64(len(accessList))
 		storageKeys := uint64(accessList.StorageKeys())
 
@@ -168,14 +153,14 @@ func IntrinsicMultiGas(data []byte, accessList types.AccessList, authList []type
 			addressCost = params.TxAccessListAddressGasAmsterdam
 			storageKeyCost = params.TxAccessListStorageKeyGasAmsterdam
 		}
-		if (math.MaxUint64-gas.SingleGas())/addressCost < addresses {
-			return multigas.ZeroGas(), ErrGasUintOverflow
+		if (math.MaxUint64-gas)/addressCost < addresses {
+			return 0, ErrGasUintOverflow
 		}
-		gas.SaturatingIncrementInto(multigas.ResourceKindStorageAccessRead, addresses*addressCost)
-		if (math.MaxUint64-gas.SingleGas())/storageKeyCost < storageKeys {
-			return multigas.ZeroGas(), ErrGasUintOverflow
+		gas += addresses * addressCost
+		if (math.MaxUint64-gas)/storageKeyCost < storageKeys {
+			return 0, ErrGasUintOverflow
 		}
-		gas.SaturatingIncrementInto(multigas.ResourceKindStorageAccessRead, storageKeys*storageKeyCost)
+		gas += storageKeys * storageKeyCost
 
 		// EIP-7981: access list data is charged in addition to the base charge.
 		if rules.IsAmsterdam {
@@ -183,14 +168,14 @@ func IntrinsicMultiGas(data []byte, accessList types.AccessList, authList []type
 				addressCost    = common.AddressLength * params.TxCostFloorPerToken7976 * params.TxTokenPerNonZeroByte
 				storageKeyCost = common.HashLength * params.TxCostFloorPerToken7976 * params.TxTokenPerNonZeroByte
 			)
-			if (math.MaxUint64-gas.SingleGas())/addressCost < addresses {
-				return multigas.ZeroGas(), ErrGasUintOverflow
+			if (math.MaxUint64-gas)/addressCost < addresses {
+				return 0, ErrGasUintOverflow
 			}
-			gas.SaturatingIncrementInto(multigas.ResourceKindStorageAccessRead, addresses*addressCost)
-			if (math.MaxUint64-gas.SingleGas())/storageKeyCost < storageKeys {
-				return multigas.ZeroGas(), ErrGasUintOverflow
+			gas += addresses * addressCost
+			if (math.MaxUint64-gas)/storageKeyCost < storageKeys {
+				return 0, ErrGasUintOverflow
 			}
-			gas.SaturatingIncrementInto(multigas.ResourceKindStorageAccessRead, storageKeys*storageKeyCost)
+			gas += storageKeys * storageKeyCost
 		}
 	}
 	return gas, nil
@@ -886,8 +871,7 @@ func (st *stateTransition) preCheck(rules params.Rules) error {
 // If a consensus error is encountered, it is returned directly with a
 // nil EVM execution result.
 func (st *stateTransition) execute() (*ExecutionResult, error) {
-	endTxNow, startHookUsedMultiGas, err, returnData := st.evm.ProcessingHook.StartTxHook()
-	startHookUsedSingleGas := startHookUsedMultiGas.SingleGas()
+	endTxNow, startHookUsedGas, err, returnData := st.evm.ProcessingHook.StartTxHook()
 
 	if endTxNow {
 		// Arbitrum endTxNow paths (deposits, retryable submission, internal txs)
@@ -898,18 +882,17 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 		// receipt.CumulativeGasUsed, and the GasUsed derived from it via
 		// DeriveFields) both include this tx's contribution, while the gas
 		// stays available to the rest of the block.
-		if startHookUsedSingleGas > 0 {
-			if reportErr := st.gp.ReportUnreservedGas(startHookUsedSingleGas); reportErr != nil {
+		if startHookUsedGas > 0 {
+			if reportErr := st.gp.ReportUnreservedGas(startHookUsedGas); reportErr != nil {
 				return nil, reportErr
 			}
 		}
 		return &ExecutionResult{
-			UsedGas:       startHookUsedSingleGas,
-			MaxUsedGas:    startHookUsedSingleGas,
+			UsedGas:       startHookUsedGas,
+			MaxUsedGas:    startHookUsedGas,
 			Err:           err,
 			ReturnData:    returnData,
 			ScheduledTxes: st.evm.ProcessingHook.ScheduledTxes(),
-			UsedMultiGas:  startHookUsedMultiGas,
 		}, nil
 	}
 
@@ -926,7 +909,6 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 		rules            = st.evm.ChainConfig().Rules(st.evm.Context.BlockNumber, st.evm.Context.Random != nil, st.evm.Context.Time, st.evm.Context.ArbOSVersion)
 		contractCreation = msg.To == nil
 		floorDataGas     uint64
-		usedMultiGas     = multigas.ZeroGas()
 	)
 	// Validate the message and pre-pay gas.
 	if err := st.preCheck(rules); err != nil {
@@ -934,15 +916,13 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 	}
 	// Calculate the intrinsic gas of this transaction and make sure the gas limit
 	// is sufficient to cover that.
-	intrinsicMultiGas, err := IntrinsicMultiGas(msg.Data, msg.AccessList, msg.SetCodeAuthorizations, msg.From, msg.To, msg.Value, rules)
+	intrinsicGas, err := IntrinsicGas(msg.Data, msg.AccessList, msg.SetCodeAuthorizations, msg.From, msg.To, msg.Value, rules)
 	if err != nil {
 		return nil, err
 	}
-	intrinsicGas := intrinsicMultiGas.SingleGas()
 	if msg.GasLimit < intrinsicGas {
 		return nil, fmt.Errorf("%w: have %d, want %d", ErrIntrinsicGas, msg.GasLimit, intrinsicGas)
 	}
-	usedMultiGas = usedMultiGas.SaturatingAdd(intrinsicMultiGas)
 
 	// Validate the EIP-7623 calldata floor against the gas limit. The floor inflates
 	// the total gas usage at tx end, so the gas limit must be sufficient to cover that.
@@ -970,11 +950,10 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 	st.initRuntimeGasBudget(rules, intrinsicGas)
 
 	tipAmount := big.NewInt(0)
-	tipReceipient, multiGas, err := st.evm.ProcessingHook.GasChargingHook(&st.gasRemaining.RegularGas, intrinsicGas)
+	tipReceipient, err := st.evm.ProcessingHook.GasChargingHook(&st.gasRemaining.RegularGas, intrinsicGas)
 	if err != nil {
 		return nil, err
 	}
-	usedMultiGas = usedMultiGas.SaturatingAdd(multiGas)
 
 	// EIP-4762 setup
 	if rules.IsEIP4762 {
@@ -1012,20 +991,19 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 	// Check against hardcoded transaction hashes that have previously reverted, so instead
 	// of executing the transaction we just update state nonce and remaining gas to avoid
 	// state divergence.
-	usedMultiGas, vmerr = st.evm.ProcessingHook.RevertedTxHook(&st.gasRemaining.RegularGas, usedMultiGas)
+	vmerr = st.evm.ProcessingHook.RevertedTxHook(&st.gasRemaining.RegularGas)
 
 	// vmerr is only not nil when we find a previous reverted transaction
 	if vmerr == nil {
 		if contractCreation {
-			ret, deployedContract, multiGas, vmerr = st.executeCreate(rules, value)
+			ret, deployedContract, vmerr = st.executeCreate(rules, value)
 		} else {
-			ret, multiGas, vmerr = st.executeCall(rules, value)
+			ret, vmerr = st.executeCall(rules, value)
 		}
-		usedMultiGas = usedMultiGas.SaturatingAdd(multiGas)
 	}
 
 	// Settle down the gas usage and refund the ETH back if any remaining
-	gasUsed, peakUsed, gasLeft, usedMultiGas, err := st.settleGas(rules, floorDataGas, usedMultiGas)
+	gasUsed, peakUsed, gasLeft, err := st.settleGas(rules, floorDataGas)
 	if err != nil {
 		return nil, err
 	}
@@ -1065,7 +1043,7 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 		tracer.CaptureArbitrumTransfer(nil, &tipReceipient, tipAmount, false, tracing.BalanceIncreaseRewardTransactionFee)
 	}
 
-	st.evm.ProcessingHook.EndTxHook(gasLeft, usedMultiGas, vmerr == nil)
+	st.evm.ProcessingHook.EndTxHook(gasLeft, vmerr == nil)
 
 	// Arbitrum: record self destructs
 	if tracer := st.evm.Config.Tracer; tracer != nil && tracer.CaptureArbitrumTransfer != nil {
@@ -1083,13 +1061,12 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 		ReturnData:       ret,
 		ScheduledTxes:    st.evm.ProcessingHook.ScheduledTxes(),
 		TopLevelDeployed: deployedContract,
-		UsedMultiGas:     usedMultiGas,
 	}, nil
 }
 
 // executeCreate runs the top-level frame of a contract-creation transaction
 // and returns the EVM return data and the frame-level execution error.
-func (st *stateTransition) executeCreate(rules params.Rules, value *uint256.Int) ([]byte, *common.Address, multigas.MultiGas, error) {
+func (st *stateTransition) executeCreate(rules params.Rules, value *uint256.Int) ([]byte, *common.Address, error) {
 	msg := st.msg
 
 	var chargedCreation bool
@@ -1104,14 +1081,14 @@ func (st *stateTransition) executeCreate(rules params.Rules, value *uint256.Int)
 				entryGas := st.gasRemaining
 				st.gasRemaining = st.gasRemaining.ExitHalt()
 				st.traceHaltedTopFrame(vm.CREATE, addr, msg.Data, entryGas, st.gasRemaining, value)
-				return nil, nil, multigas.ZeroGas(), vm.ErrOutOfGas
+				return nil, nil, vm.ErrOutOfGas
 			}
 			chargedCreation = true
 		}
 	}
 	// The first frame is entered with the gas remaining after the runtime
 	// charges.
-	ret, deployedContract, result, usedMultiGas, vmerr := st.evm.Create(msg.From, msg.Data, st.gasRemaining.ForwardAll(), value)
+	ret, deployedContract, result, vmerr := st.evm.Create(msg.From, msg.Data, st.gasRemaining.ForwardAll(), value)
 	st.gasRemaining.Absorb(result)
 
 	// If the contract creation failed (e.g. the initcode reverted or halted),
@@ -1127,12 +1104,12 @@ func (st *stateTransition) executeCreate(rules params.Rules, value *uint256.Int)
 	if rules.IsAmsterdam && vmerr != nil && vmerr != vm.ErrExecutionReverted {
 		st.gasRemaining.DrainRegular()
 	}
-	return ret, &deployedContract, usedMultiGas, vmerr
+	return ret, &deployedContract, vmerr
 }
 
 // executeCall runs the top-level frame of a message-call transaction and
 // returns the EVM return data and the frame-level execution error.
-func (st *stateTransition) executeCall(rules params.Rules, value *uint256.Int) ([]byte, multigas.MultiGas, error) {
+func (st *stateTransition) executeCall(rules params.Rules, value *uint256.Int) ([]byte, error) {
 	msg := st.msg
 
 	// Increment the nonce for the next transaction.
@@ -1145,13 +1122,13 @@ func (st *stateTransition) executeCall(rules params.Rules, value *uint256.Int) (
 			st.state.RevertToSnapshot(snapshot)
 			st.gasRemaining = st.gasRemaining.ExitHalt()
 			st.traceHaltedTopFrame(vm.CALL, st.to(), msg.Data, entryGas, st.gasRemaining, value)
-			return nil, multigas.ZeroGas(), vm.ErrOutOfGas
+			return nil, vm.ErrOutOfGas
 		}
 		if !st.chargeCallRecipientEIP2780(value) {
 			st.state.RevertToSnapshot(snapshot)
 			st.gasRemaining = st.gasRemaining.ExitHalt()
 			st.traceHaltedTopFrame(vm.CALL, st.to(), msg.Data, entryGas, st.gasRemaining, value)
-			return nil, multigas.ZeroGas(), vm.ErrOutOfGas
+			return nil, vm.ErrOutOfGas
 		}
 	} else {
 		// Apply EIP-7702 authorizations.
@@ -1166,7 +1143,7 @@ func (st *stateTransition) executeCall(rules params.Rules, value *uint256.Int) (
 			st.state.AddAddressToAccessList(addr)
 		}
 	}
-	ret, result, usedMultiGas, vmerr := st.evm.Call(msg.From, st.to(), msg.Data, st.gasRemaining.ForwardAll(), value)
+	ret, result, vmerr := st.evm.Call(msg.From, st.to(), msg.Data, st.gasRemaining.ForwardAll(), value)
 	st.gasRemaining.Absorb(result)
 
 	// If the call frame reverts or halts exceptionally, the charged state-gas
@@ -1182,7 +1159,7 @@ func (st *stateTransition) executeCall(rules params.Rules, value *uint256.Int) (
 	if rules.IsAmsterdam && vmerr != nil && vmerr != vm.ErrExecutionReverted {
 		st.gasRemaining.DrainRegular()
 	}
-	return ret, usedMultiGas, vmerr
+	return ret, vmerr
 }
 
 // traceHaltedTopFrame calls the Enter and Exit functions on the tracer,
@@ -1271,18 +1248,17 @@ func (st *stateTransition) chargeCallRecipientEIP2780(value *uint256.Int) bool {
 //   - Refunds the leftover gas to the sender as ETH.
 //
 // Returns the receipt-level tx_gas_used, the pre-refund peak (consumed
-// by gas-estimation callers via ExecutionResult.MaxUsedGas), the leftover
-// gas (consumed by the Arbitrum EndTxHook), and the multigas usage updated
-// with the refund and calldata-floor bookkeeping. UsedStateGas should never
+// by gas-estimation callers via ExecutionResult.MaxUsedGas), and the leftover
+// gas (consumed by the Arbitrum EndTxHook). UsedStateGas should never
 // become negative in the top-most frame, since state-gas refunds occur only
 // when state creation is reverted within the same transaction and clearing
 // pre-existing state is never refunded.
 //
 // Arbitrum: gas held by the ProcessingHook is returned to the leftover up
 // front and never counts as used.
-func (st *stateTransition) settleGas(rules params.Rules, floorDataGas uint64, usedMultiGas multigas.MultiGas) (uint64, uint64, uint64, multigas.MultiGas, error) {
+func (st *stateTransition) settleGas(rules params.Rules, floorDataGas uint64) (gasUsed, peakUsed, gasLeft uint64, err error) {
 	if st.gasRemaining.UsedStateGas < 0 {
-		return 0, 0, 0, usedMultiGas, fmt.Errorf("negative topmost frame state gas usage, %d", st.gasRemaining.UsedStateGas)
+		return 0, 0, 0, fmt.Errorf("negative topmost frame state gas usage, %d", st.gasRemaining.UsedStateGas)
 	}
 	txStateGas := uint64(st.gasRemaining.UsedStateGas)
 
@@ -1290,26 +1266,24 @@ func (st *stateTransition) settleGas(rules params.Rules, floorDataGas uint64, us
 	// tx_gas_used_before_refund = tx.gas - tx_output.gas_left - tx_output.state_gas_reservoir
 	// tx_state_gas = tx_output.execution_state_gas_used
 	// tx_regular_gas = max(tx_gas_used_before_refund - tx_state_gas, calldata_floor_gas_cost)
-	gasLeft := st.gasRemaining.RegularGas + st.gasRemaining.StateGas + st.evm.ProcessingHook.HeldGas()
+	gasLeft = st.gasRemaining.RegularGas + st.gasRemaining.StateGas + st.evm.ProcessingHook.HeldGas()
 	gasUsedBeforeRefund := st.msg.GasLimit - gasLeft
 
 	if gasUsedBeforeRefund < txStateGas {
-		return 0, 0, 0, usedMultiGas, fmt.Errorf("negative topmost frame regular gas usage, total: %d, state: %d", gasUsedBeforeRefund, txStateGas)
+		return 0, 0, 0, fmt.Errorf("negative topmost frame regular gas usage, total: %d, state: %d", gasUsedBeforeRefund, txStateGas)
 	}
 	txRegularGas := max(gasUsedBeforeRefund-txStateGas, floorDataGas)
 
 	// EIP-3529: tx_gas_refund = min(tx_gas_used_before_refund/5, refund_counter).
 	refund := st.calcRefund(gasUsedBeforeRefund)
-	// Arbitrum: set the multigas refunds
-	usedMultiGas = usedMultiGas.WithRefund(refund)
 	if st.evm.Config.Tracer.HasGasHook() {
 		st.evm.Config.Tracer.EmitGasChange(tracing.Gas{Regular: gasLeft}, tracing.Gas{Regular: gasLeft + refund}, tracing.GasChangeTxRefunds)
 	}
 	gasLeft += refund
-	gasUsed := gasUsedBeforeRefund - refund
+	gasUsed = gasUsedBeforeRefund - refund
 
 	// EIP-7623: tx_gas_used = max(tx_gas_used_after_refund, calldata_floor).
-	peakUsed := gasUsedBeforeRefund
+	peakUsed = gasUsedBeforeRefund
 	if rules.IsPrague && gasUsed < floorDataGas {
 		diff := floorDataGas - gasUsed
 		if st.evm.Config.Tracer.HasGasHook() {
@@ -1318,20 +1292,16 @@ func (st *stateTransition) settleGas(rules params.Rules, floorDataGas uint64, us
 		gasLeft -= diff
 		gasUsed = floorDataGas
 		peakUsed = max(peakUsed, floorDataGas)
-		// Arbitrum: the floor bump is calldata gas.
-		if floorDataGas > usedMultiGas.SingleGas() {
-			usedMultiGas = usedMultiGas.SaturatingIncrement(multigas.ResourceKindL2Calldata, floorDataGas-usedMultiGas.SingleGas())
-		}
 	}
 
 	// Settle down the final gas consumption in the block-level pool
 	if rules.IsAmsterdam {
-		if err := st.gp.ChargeGasAmsterdam(txRegularGas, txStateGas, gasUsed); err != nil {
-			return 0, 0, 0, usedMultiGas, err
+		if err = st.gp.ChargeGasAmsterdam(txRegularGas, txStateGas, gasUsed); err != nil {
+			return 0, 0, 0, err
 		}
 	} else {
-		if err := st.gp.ChargeGasLegacy(gasLeft, gasUsed); err != nil {
-			return 0, 0, 0, usedMultiGas, err
+		if err = st.gp.ChargeGasLegacy(gasLeft, gasUsed); err != nil {
+			return 0, 0, 0, err
 		}
 	}
 
@@ -1350,7 +1320,7 @@ func (st *stateTransition) settleGas(rules params.Rules, floorDataGas uint64, us
 		refund := new(uint256.Int).Mul(uint256.NewInt(gasLeft), st.msg.GasPrice)
 		tracer.CaptureArbitrumTransfer(nil, &st.msg.From, refund.ToBig(), false, tracing.BalanceIncreaseGasReturn)
 	}
-	return gasUsed, peakUsed, gasLeft, usedMultiGas, nil
+	return gasUsed, peakUsed, gasLeft, nil
 }
 
 // validateAuthorization validates an EIP-7702 authorization against the state.

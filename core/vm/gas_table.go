@@ -19,7 +19,6 @@ package vm
 import (
 	"errors"
 
-	"github.com/ethereum/go-ethereum/arbitrum/multigas"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/math"
 	"github.com/ethereum/go-ethereum/params"
@@ -27,9 +26,9 @@ import (
 
 // memoryGasCost calculates the quadratic gas for memory expansion. It does so
 // only for the memory region that is expanded, not the total memory.
-func memoryGasCost(mem *Memory, newMemSize uint64) (multigas.MultiGas, error) {
+func memoryGasCost(mem *Memory, newMemSize uint64) (uint64, error) {
 	if newMemSize == 0 {
-		return multigas.ZeroGas(), nil
+		return 0, nil
 	}
 	// The maximum that will fit in a uint64 is max_word_count - 1. Anything above
 	// that will result in an overflow. Additionally, a newMemSize which results in
@@ -37,7 +36,7 @@ func memoryGasCost(mem *Memory, newMemSize uint64) (multigas.MultiGas, error) {
 	// overflow. The constant 0x1FFFFFFFE0 is the highest number that can be used
 	// without overflowing the gas calculation.
 	if newMemSize > 0x1FFFFFFFE0 {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+		return 0, ErrGasUintOverflow
 	}
 	newMemSizeWords := toWordSize(newMemSize)
 	newMemSize = newMemSizeWords * 32
@@ -51,11 +50,9 @@ func memoryGasCost(mem *Memory, newMemSize uint64) (multigas.MultiGas, error) {
 		fee := newTotalFee - mem.lastGasCost
 		mem.lastGasCost = newTotalFee
 
-		// Memory expansion considered as computation.
-		// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-		return multigas.ComputationGas(fee), nil
+		return fee, nil
 	}
-	return multigas.ZeroGas(), nil
+	return 0, nil
 }
 
 // memoryCopierGas creates the gas functions for the following opcodes, and takes
@@ -67,38 +64,26 @@ func memoryGasCost(mem *Memory, newMemSize uint64) (multigas.MultiGas, error) {
 // EXTCODECOPY (stack position 3)
 // RETURNDATACOPY (stack position 2)
 func memoryCopierGas(stackpos int) gasFunc {
-	return func(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+	return func(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 		// Gas for expanding the memory
-		multiGas, err := memoryGasCost(mem, memorySize)
+		gas, err := memoryGasCost(mem, memorySize)
 		if err != nil {
-			return multigas.ZeroGas(), err
+			return GasCosts{}, err
 		}
 		// And gas for copying data, charged per word at param.CopyGas
 		words, overflow := stack.back(stackpos).Uint64WithOverflow()
 		if overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
+			return GasCosts{}, ErrGasUintOverflow
 		}
 
-		var wordCopyGas uint64
-		if wordCopyGas, overflow = math.SafeMul(toWordSize(words), params.CopyGas); overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
+		if words, overflow = math.SafeMul(toWordSize(words), params.CopyGas); overflow {
+			return GasCosts{}, ErrGasUintOverflow
 		}
 
-		// Distribute copy gas by dimension:
-		// - For EXTCODECOPY: count as ResourceKindStorageAccessRead since it is the only opcode
-		// using stack position 3 and reading from the state trie.
-		// - For others: count as ResourceKindComputation since they are in-memory operations
-		// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-		var dim multigas.ResourceKind
-		if stackpos == 3 {
-			dim = multigas.ResourceKindStorageAccessRead // EXTCODECOPY
-		} else {
-			dim = multigas.ResourceKindComputation // CALLDATACOPY, CODECOPY, MCOPY, RETURNDATACOPY
+		if gas, overflow = math.SafeAdd(gas, words); overflow {
+			return GasCosts{}, ErrGasUintOverflow
 		}
-		if multiGas, overflow = multiGas.SafeIncrement(dim, wordCopyGas); overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
-		}
-		return multiGas, nil
+		return GasCosts{RegularGas: gas}, nil
 	}
 }
 
@@ -110,11 +95,11 @@ var (
 	gasReturnDataCopy = memoryCopierGas(2)
 )
 
-func gasSStore(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasSStore(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	// Arbitrum: gate the early error return on Amsterdam fork
 	isArbitrumPreAmsterdam := evm.chainRules.IsArbitrum && !evm.chainRules.IsAmsterdam
 	if !isArbitrumPreAmsterdam && evm.readOnly {
-		return multigas.ZeroGas(), ErrWriteProtection
+		return GasCosts{}, ErrWriteProtection
 	}
 	var (
 		y, x              = stack.back(1), stack.back(0)
@@ -131,12 +116,12 @@ func gasSStore(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySi
 		// 3. From a non-zero to a non-zero                         (CHANGE)
 		switch {
 		case current == (common.Hash{}) && y.Sign() != 0: // 0 => non 0
-			return multigas.StorageGrowthGas(params.SstoreSetGas), nil
+			return GasCosts{RegularGas: params.SstoreSetGas}, nil
 		case current != (common.Hash{}) && y.Sign() == 0: // non 0 => 0
 			evm.StateDB.AddRefund(params.SstoreRefundGas)
-			return multigas.StorageAccessWriteGas(params.SstoreClearGas), nil
+			return GasCosts{RegularGas: params.SstoreClearGas}, nil
 		default: // non 0 => non 0 (or 0 => 0)
-			return multigas.StorageAccessWriteGas(params.SstoreResetGas), nil
+			return GasCosts{RegularGas: params.SstoreResetGas}, nil
 		}
 	}
 
@@ -156,17 +141,16 @@ func gasSStore(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySi
 	//			(2.2.2.2.) Otherwise, add 4800 gas to refund counter.
 	value := common.Hash(y.Bytes32())
 	if current == value { // noop (1)
-		return multigas.StorageAccessReadGas(params.NetSstoreNoopGas), nil
+		return GasCosts{RegularGas: params.NetSstoreNoopGas}, nil
 	}
 	if original == current {
 		if original == (common.Hash{}) { // create slot (2.1.1)
-			return multigas.StorageGrowthGas(params.NetSstoreInitGas), nil
+			return GasCosts{RegularGas: params.NetSstoreInitGas}, nil
 		}
-
 		if value == (common.Hash{}) { // delete slot (2.1.2b)
 			evm.StateDB.AddRefund(params.NetSstoreClearRefund)
 		}
-		return multigas.StorageAccessWriteGas(params.NetSstoreCleanGas), nil // write existing slot (2.1.2)
+		return GasCosts{RegularGas: params.NetSstoreCleanGas}, nil // write existing slot (2.1.2)
 	}
 	if original != (common.Hash{}) {
 		if current == (common.Hash{}) { // recreate slot (2.2.1.1)
@@ -182,7 +166,7 @@ func gasSStore(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySi
 			evm.StateDB.AddRefund(params.NetSstoreResetRefund)
 		}
 	}
-	return multigas.StorageAccessWriteGas(params.NetSstoreDirtyGas), nil
+	return GasCosts{RegularGas: params.NetSstoreDirtyGas}, nil
 }
 
 // Here come the EIP2200 rules:
@@ -200,15 +184,15 @@ func gasSStore(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySi
 //			(2.2.2.) If original value equals new value (this storage slot is reset):
 //				(2.2.2.1.) If original value is 0, add SSTORE_SET_GAS - SLOAD_GAS to refund counter.
 //				(2.2.2.2.) Otherwise, add SSTORE_RESET_GAS - SLOAD_GAS gas to refund counter.
-func gasSStoreEIP2200(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasSStoreEIP2200(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	// Arbitrum: gate the early error return on Amsterdam fork
 	isArbitrumPreAmsterdam := evm.chainRules.IsArbitrum && !evm.chainRules.IsAmsterdam
 	if !isArbitrumPreAmsterdam && evm.readOnly {
-		return multigas.ZeroGas(), ErrWriteProtection
+		return GasCosts{}, ErrWriteProtection
 	}
 	// If we fail the minimum gas availability invariant, fail (0)
 	if contract.Gas.RegularGas <= params.SstoreSentryGasEIP2200 {
-		return multigas.ZeroGas(), errors.New("not enough gas for reentrancy sentry")
+		return GasCosts{}, errors.New("not enough gas for reentrancy sentry")
 	}
 	// Gas sentry honoured, do the actual gas calculation based on the stored value
 	var (
@@ -218,16 +202,16 @@ func gasSStoreEIP2200(evm *EVM, contract *Contract, stack *Stack, mem *Memory, m
 	value := common.Hash(y.Bytes32())
 
 	if current == value { // noop (1)
-		return multigas.StorageAccessReadGas(params.SloadGasEIP2200), nil
+		return GasCosts{RegularGas: params.SloadGasEIP2200}, nil
 	}
 	if original == current {
 		if original == (common.Hash{}) { // create slot (2.1.1)
-			return multigas.StorageGrowthGas(params.SstoreSetGasEIP2200), nil
+			return GasCosts{RegularGas: params.SstoreSetGasEIP2200}, nil
 		}
 		if value == (common.Hash{}) { // delete slot (2.1.2b)
 			evm.StateDB.AddRefund(params.SstoreClearsScheduleRefundEIP2200)
 		}
-		return multigas.StorageAccessWriteGas(params.SstoreResetGasEIP2200), nil
+		return GasCosts{RegularGas: params.SstoreResetGasEIP2200}, nil // write existing slot (2.1.2)
 	}
 	if original != (common.Hash{}) {
 		if current == (common.Hash{}) { // recreate slot (2.2.1.1)
@@ -243,86 +227,66 @@ func gasSStoreEIP2200(evm *EVM, contract *Contract, stack *Stack, mem *Memory, m
 			evm.StateDB.AddRefund(params.SstoreResetGasEIP2200 - params.SloadGasEIP2200)
 		}
 	}
-	return multigas.StorageAccessWriteGas(params.SloadGasEIP2200), nil // dirty update (2.2)
+	return GasCosts{RegularGas: params.SloadGasEIP2200}, nil // dirty update (2.2)
 }
 
 func makeGasLog(n uint64) gasFunc {
-	return func(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+	return func(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 		requestedSize, overflow := stack.back(1).Uint64WithOverflow()
 		if overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
+			return GasCosts{}, ErrGasUintOverflow
 		}
 
-		multiGas, err := memoryGasCost(mem, memorySize)
+		gas, err := memoryGasCost(mem, memorySize)
 		if err != nil {
-			return multigas.ZeroGas(), err
+			return GasCosts{}, err
 		}
 
-		// Base LOG operation considered as computation.
-		// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-		if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindComputation, params.LogGas); overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
+		if gas, overflow = math.SafeAdd(gas, params.LogGas); overflow {
+			return GasCosts{}, ErrGasUintOverflow
+		}
+		if gas, overflow = math.SafeAdd(gas, n*params.LogTopicGas); overflow {
+			return GasCosts{}, ErrGasUintOverflow
 		}
 
-		// Per-topic cost is split between history growth and computation:
-		// - A fixed number of bytes per topic is persisted in history (topicBytes),
-		//   and those bytes are charged at LogDataGas (gas per byte) as history growth.
-		// - The remainder of the per-topic cost is attributed to computation (e.g. hashing/bloom work).
-
-		// Scale by number of topics for LOG0..LOG4
-		var topicHistTotal, topicCompTotal uint64
-		if topicHistTotal, overflow = math.SafeMul(n, params.LogTopicHistoryGas); overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
+		var memorySizeGas uint64
+		if memorySizeGas, overflow = math.SafeMul(requestedSize, params.LogDataGas); overflow {
+			return GasCosts{}, ErrGasUintOverflow
 		}
-		if topicCompTotal, overflow = math.SafeMul(n, params.LogTopicComputationGas); overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
+		if gas, overflow = math.SafeAdd(gas, memorySizeGas); overflow {
+			return GasCosts{}, ErrGasUintOverflow
 		}
-
-		// Apply the split.
-		if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindHistoryGrowth, topicHistTotal); overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
-		}
-		if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindComputation, topicCompTotal); overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
-		}
-
-		// Data payload bytes → history growth at LogDataGas (gas per byte).
-		var dataHist uint64
-		if dataHist, overflow = math.SafeMul(requestedSize, params.LogDataGas); overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
-		}
-		// Event log data considered as history growth.
-		// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-		if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindHistoryGrowth, dataHist); overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
-		}
-		return multiGas, nil
+		return GasCosts{RegularGas: gas}, nil
 	}
 }
 
-func gasKeccak256(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
-	multiGas, err := memoryGasCost(mem, memorySize)
+func gasKeccak256(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
+	gas, err := memoryGasCost(mem, memorySize)
 	if err != nil {
-		return multigas.ZeroGas(), err
+		return GasCosts{}, err
 	}
 	wordGas, overflow := stack.back(1).Uint64WithOverflow()
 	if overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+		return GasCosts{}, ErrGasUintOverflow
 	}
 	if wordGas, overflow = math.SafeMul(toWordSize(wordGas), params.Keccak256WordGas); overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+		return GasCosts{}, ErrGasUintOverflow
 	}
-	if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindComputation, wordGas); overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+	if gas, overflow = math.SafeAdd(gas, wordGas); overflow {
+		return GasCosts{}, ErrGasUintOverflow
 	}
-	return multiGas, nil
+	return GasCosts{RegularGas: gas}, nil
 }
 
 // pureMemoryGascost is used by several operations, which aside from their
 // static cost have a dynamic cost which is solely based on the memory
 // expansion
-func pureMemoryGascost(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
-	return memoryGasCost(mem, memorySize)
+func pureMemoryGascost(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
+	gas, err := memoryGasCost(mem, memorySize)
+	if err != nil {
+		return GasCosts{}, err
+	}
+	return GasCosts{RegularGas: gas}, nil
 }
 
 var (
@@ -333,89 +297,81 @@ var (
 	gasMStore  = pureMemoryGascost
 )
 
-func gasCreate(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasCreate(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	if evm.readOnly {
-		return multigas.ZeroGas(), ErrWriteProtection
+		return GasCosts{}, ErrWriteProtection
 	}
 	return pureMemoryGascost(evm, contract, stack, mem, memorySize)
 }
 
-func gasCreate2(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasCreate2(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	if evm.readOnly {
-		return multigas.ZeroGas(), ErrWriteProtection
+		return GasCosts{}, ErrWriteProtection
 	}
-	multiGas, err := memoryGasCost(mem, memorySize)
+	gas, err := memoryGasCost(mem, memorySize)
 	if err != nil {
-		return multigas.ZeroGas(), err
+		return GasCosts{}, err
 	}
 	wordGas, overflow := stack.back(2).Uint64WithOverflow()
 	if overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+		return GasCosts{}, ErrGasUintOverflow
 	}
 	if wordGas, overflow = math.SafeMul(toWordSize(wordGas), params.Keccak256WordGas); overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+		return GasCosts{}, ErrGasUintOverflow
 	}
-	// Keccak hashing considered as computation.
-	// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-	if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindComputation, wordGas); overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+	if gas, overflow = math.SafeAdd(gas, wordGas); overflow {
+		return GasCosts{}, ErrGasUintOverflow
 	}
-	return multiGas, nil
+	return GasCosts{RegularGas: gas}, nil
 }
 
-func gasCreateEip3860(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasCreateEip3860(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	if evm.readOnly {
-		return multigas.ZeroGas(), ErrWriteProtection
+		return GasCosts{}, ErrWriteProtection
 	}
-	multiGas, err := memoryGasCost(mem, memorySize)
+	gas, err := memoryGasCost(mem, memorySize)
 	if err != nil {
-		return multigas.ZeroGas(), err
+		return GasCosts{}, err
 	}
 	size, overflow := stack.back(2).Uint64WithOverflow()
 	if overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+		return GasCosts{}, ErrGasUintOverflow
 	}
 	if err := CheckMaxInitCodeSize(&evm.chainRules, size); err != nil {
-		return multigas.ZeroGas(), err
+		return GasCosts{}, err
 	}
 	// Since size <= the protocol-defined maximum initcode size limit, these multiplication cannot overflow
 	moreGas := params.InitCodeWordGas * ((size + 31) / 32)
-
-	// Init code execution considered as computation.
-	// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-	if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindComputation, moreGas); overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+	if gas, overflow = math.SafeAdd(gas, moreGas); overflow {
+		return GasCosts{}, ErrGasUintOverflow
 	}
-	return multiGas, nil
+	return GasCosts{RegularGas: gas}, nil
 }
 
-func gasCreate2Eip3860(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasCreate2Eip3860(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	if evm.readOnly {
-		return multigas.ZeroGas(), ErrWriteProtection
+		return GasCosts{}, ErrWriteProtection
 	}
-	multiGas, err := memoryGasCost(mem, memorySize)
+	gas, err := memoryGasCost(mem, memorySize)
 	if err != nil {
-		return multigas.ZeroGas(), err
+		return GasCosts{}, err
 	}
 	size, overflow := stack.back(2).Uint64WithOverflow()
 	if overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+		return GasCosts{}, ErrGasUintOverflow
 	}
 	if err := CheckMaxInitCodeSize(&evm.chainRules, size); err != nil {
-		return multigas.ZeroGas(), err
+		return GasCosts{}, err
 	}
 	// Since size <= the protocol-defined maximum initcode size limit, these multiplication cannot overflow
 	moreGas := (params.InitCodeWordGas + params.Keccak256WordGas) * ((size + 31) / 32)
-
-	// Init code execution and Keccak hashing both considered as computation.
-	// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-	if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindComputation, moreGas); overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+	if gas, overflow = math.SafeAdd(gas, moreGas); overflow {
+		return GasCosts{}, ErrGasUintOverflow
 	}
-	return multiGas, nil
+	return GasCosts{RegularGas: gas}, nil
 }
 
-func gasExpFrontier(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasExpFrontier(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	expByteLen := uint64((stack.back(1).BitLen() + 7) / 8)
 
 	var (
@@ -423,12 +379,12 @@ func gasExpFrontier(evm *EVM, contract *Contract, stack *Stack, mem *Memory, mem
 		overflow bool
 	)
 	if gas, overflow = math.SafeAdd(gas, params.ExpGas); overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+		return GasCosts{}, ErrGasUintOverflow
 	}
-	return multigas.ComputationGas(gas), nil
+	return GasCosts{RegularGas: gas}, nil
 }
 
-func gasExpEIP158(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasExpEIP158(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	expByteLen := uint64((stack.back(1).BitLen() + 7) / 8)
 
 	var (
@@ -436,9 +392,9 @@ func gasExpEIP158(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memor
 		overflow bool
 	)
 	if gas, overflow = math.SafeAdd(gas, params.ExpGas); overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+		return GasCosts{}, ErrGasUintOverflow
 	}
-	return multigas.ComputationGas(gas), nil
+	return GasCosts{RegularGas: gas}, nil
 }
 
 var (
@@ -448,44 +404,37 @@ var (
 	gasStaticCall   = makeCallVariantGasCost(gasStaticCallIntrinsic)
 )
 
-func makeCallVariantGasCost(intrinsicFunc gasFunc) gasFunc {
-	return func(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
-		multiIntrinsic, err := intrinsicFunc(evm, contract, stack, mem, memorySize)
+func makeCallVariantGasCost(intrinsicFunc intrinsicGasFunc) gasFunc {
+	return func(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
+		intrinsic, err := intrinsicFunc(evm, contract, stack, mem, memorySize)
 		if err != nil {
-			return multigas.ZeroGas(), err
+			return GasCosts{}, err
 		}
-		intrinsic := multiIntrinsic.SingleGas()
 		evm.callGasTemp, err = callGas(evm.chainRules.IsEIP150, contract.Gas.RegularGas, intrinsic, stack.back(0))
 		if err != nil {
-			return multigas.ZeroGas(), err
+			return GasCosts{}, err
 		}
-		// Call gas forwarding considered as computation.
-		// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-		var overflow bool
-		multiIntrinsic, overflow = multiIntrinsic.SafeIncrement(multigas.ResourceKindComputation, evm.callGasTemp)
+		gas, overflow := math.SafeAdd(intrinsic, evm.callGasTemp)
 		if overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
+			return GasCosts{}, ErrGasUintOverflow
 		}
-
-		return multiIntrinsic, nil
+		return GasCosts{RegularGas: gas}, nil
 	}
 }
 
-func gasCallIntrinsic(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasCallIntrinsic(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (uint64, error) {
 	var (
-		multiGas               = multigas.ZeroGas()
+		gas                    uint64
 		transfersValue         = !stack.back(2).IsZero()
 		address                = common.Address(stack.back(1).Bytes20())
 		isArbitrumPreAmsterdam = evm.chainRules.IsArbitrum && !evm.chainRules.IsAmsterdam
 	)
-
 	// Arbitrum: gate the early error return on Amsterdam fork
 	if !isArbitrumPreAmsterdam && evm.readOnly && transfersValue {
-		return multigas.ZeroGas(), ErrWriteProtection
+		return 0, ErrWriteProtection
 	}
-
 	// Stateless check
-	memoryMultiGas, err := memoryGasCost(mem, memorySize)
+	memoryGas, err := memoryGasCost(mem, memorySize)
 	if err != nil {
 		// Arbitrum: before Amsterdam memoryGasCost was called after checking account existence/emptiness;
 		// to keep block recording backward compatibility we execute the state reading check before returning
@@ -493,22 +442,21 @@ func gasCallIntrinsic(evm *EVM, contract *Contract, stack *Stack, mem *Memory, m
 			// both StateDB.Empty and StateDB.Exist call StateDB.getStateObject that we care about, from state read perspective it doesn't matter which one we call
 			_ = evm.StateDB.Exist(address)
 		}
-		return multigas.ZeroGas(), err
+		return 0, err
 	}
+	var transferGas uint64
 	if transfersValue && !evm.chainRules.IsEIP4762 {
-		// Value transfer to non-empty account considered as computation.
-		// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-		multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindComputation, params.CallValueTransferGas)
+		transferGas = params.CallValueTransferGas
 	}
 	var overflow bool
-	if multiGas, overflow = multiGas.SafeAdd(memoryMultiGas); overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+	if gas, overflow = math.SafeAdd(memoryGas, transferGas); overflow {
+		return 0, ErrGasUintOverflow
 	}
 	// Terminate the gas measurement if the leftover gas is not sufficient,
 	// it can effectively prevent accessing the states in the following steps.
 	// Arbitrum: gate the early error return on Amsterdam fork
-	if !isArbitrumPreAmsterdam && contract.Gas.RegularGas < multiGas.SingleGas() {
-		return multigas.ZeroGas(), ErrOutOfGas
+	if !isArbitrumPreAmsterdam && contract.Gas.RegularGas < gas {
+		return 0, ErrOutOfGas
 	}
 	// Stateful check
 	var stateGas uint64
@@ -519,142 +467,134 @@ func gasCallIntrinsic(evm *EVM, contract *Contract, stack *Stack, mem *Memory, m
 	} else if !evm.StateDB.Exist(address) {
 		stateGas += params.CallNewAccountGas
 	}
-	// Storage slot writes (zero → nonzero) considered as storage growth.
-	// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-	if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindStorageGrowth, stateGas); overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+	if gas, overflow = math.SafeAdd(gas, stateGas); overflow {
+		return 0, ErrGasUintOverflow
 	}
-	return multiGas, nil
+	return gas, nil
 }
 
-func gasCallCodeIntrinsic(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
-	memoryMultiGas, err := memoryGasCost(mem, memorySize)
+func gasCallCodeIntrinsic(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (uint64, error) {
+	memoryGas, err := memoryGasCost(mem, memorySize)
 	if err != nil {
-		return multigas.ZeroGas(), err
+		return 0, err
 	}
 	var (
-		multiGas = multigas.ZeroGas()
+		gas      uint64
 		overflow bool
 	)
 	if stack.back(2).Sign() != 0 && !evm.chainRules.IsEIP4762 {
-		// Value transfer to non-empty account considered as computation.
-		// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-		multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindComputation, params.CallValueTransferGas)
+		gas += params.CallValueTransferGas
 	}
-	multiGas, overflow = multiGas.SafeAdd(memoryMultiGas)
-	if overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+	if gas, overflow = math.SafeAdd(gas, memoryGas); overflow {
+		return 0, ErrGasUintOverflow
 	}
-	return multiGas, nil
+	return gas, nil
 }
 
 // gasCallCodeIntrinsic8038 mirrors gasCallCodeIntrinsic but charges the
 // re-priced CALL_VALUE (ACCOUNT_WRITE + CALL_STIPEND) on value transfers per
 // EIP-8038. CALLCODE executes in the caller's context, so it never creates a
 // new account and has no state-gas component.
-func gasCallCodeIntrinsic8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
-	memoryMultiGas, err := memoryGasCost(mem, memorySize)
+func gasCallCodeIntrinsic8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (uint64, error) {
+	memoryGas, err := memoryGasCost(mem, memorySize)
 	if err != nil {
-		return multigas.ZeroGas(), err
+		return 0, err
 	}
 	var (
-		multiGas = multigas.ZeroGas()
+		gas      uint64
 		overflow bool
 	)
 	if stack.back(2).Sign() != 0 && !evm.chainRules.IsEIP4762 {
-		multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindComputation, params.CallValueTransferAmsterdam)
+		gas += params.CallValueTransferAmsterdam
 	}
-	multiGas, overflow = multiGas.SafeAdd(memoryMultiGas)
-	if overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+	if gas, overflow = math.SafeAdd(gas, memoryGas); overflow {
+		return 0, ErrGasUintOverflow
 	}
-	return multiGas, nil
+	return gas, nil
 }
 
-func gasDelegateCallIntrinsic(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
-	return memoryGasCost(mem, memorySize)
+func gasDelegateCallIntrinsic(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (uint64, error) {
+	gas, err := memoryGasCost(mem, memorySize)
+	if err != nil {
+		return 0, err
+	}
+	return gas, nil
 }
 
-func gasStaticCallIntrinsic(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
-	return memoryGasCost(mem, memorySize)
+func gasStaticCallIntrinsic(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (uint64, error) {
+	gas, err := memoryGasCost(mem, memorySize)
+	if err != nil {
+		return 0, err
+	}
+	return gas, nil
 }
 
-func gasSelfdestruct(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasSelfdestruct(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	// Arbitrum: gate the early error return on Amsterdam fork
 	isArbitrumPreAmsterdam := evm.chainRules.IsArbitrum && !evm.chainRules.IsAmsterdam
 	if !isArbitrumPreAmsterdam && evm.readOnly {
-		return multigas.ZeroGas(), ErrWriteProtection
+		return GasCosts{}, ErrWriteProtection
 	}
-	multiGas := multigas.ZeroGas()
+	var gas uint64
 	// EIP150 homestead gas reprice fork:
 	if evm.chainRules.IsEIP150 {
-		// SELFDESTRUCT base cost covers deleting the contract from state — a destructive write.
-		// This predates EIP-2929, so it doesn't decompose into cold/warm phases; the full cost
-		// is attributed to StorageAccessWrite.
-		// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-		multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindStorageAccessWrite, params.SelfdestructGasEIP150)
+		gas = params.SelfdestructGasEIP150
 		var address = common.Address(stack.back(0).Bytes20())
-
-		// New account creation considered as storage growth.
-		// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
 		if evm.chainRules.IsEIP158 {
 			// if empty and transfers value
 			if evm.StateDB.Empty(address) && evm.StateDB.GetBalance(contract.Address()).Sign() != 0 {
-				multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindStorageGrowth, params.CreateBySelfdestructGas)
+				gas += params.CreateBySelfdestructGas
 			}
 		} else if !evm.StateDB.Exist(address) {
-			multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindStorageGrowth, params.CreateBySelfdestructGas)
+			gas += params.CreateBySelfdestructGas
 		}
 	}
 
 	if !evm.StateDB.HasSelfDestructed(contract.Address()) {
 		evm.StateDB.AddRefund(params.SelfdestructRefundGas)
 	}
-	return multiGas, nil
+	return GasCosts{RegularGas: gas}, nil
 }
 
-func gasCreateEip8037(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasCreateEip8037(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	if evm.readOnly {
-		return multigas.ZeroGas(), ErrWriteProtection
+		return GasCosts{}, ErrWriteProtection
 	}
-	multiGas, err := memoryGasCost(mem, memorySize)
+	gas, err := memoryGasCost(mem, memorySize)
 	if err != nil {
-		return multigas.ZeroGas(), err
+		return GasCosts{}, err
 	}
 	size, overflow := stack.back(2).Uint64WithOverflow()
 	if overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+		return GasCosts{}, ErrGasUintOverflow
 	}
 	if err := CheckMaxInitCodeSize(&evm.chainRules, size); err != nil {
-		return multigas.ZeroGas(), err
+		return GasCosts{}, err
 	}
 	// Since size <= MaxInitCodeSizeAmsterdam, these multiplications cannot overflow
 	words := (size + 31) / 32
 	wordGas := params.InitCodeWordGas * words
 
-	if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindComputation, wordGas); overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
-	}
 	// The account-creation state gas is not part of the opcode cost: it is
 	// charged conditionally at the destination access, in the creating frame,
 	// right before the 63/64ths split (see opCreate).
-	return multiGas, nil
+	return GasCosts{RegularGas: gas + wordGas}, nil
 }
 
-func gasCreate2Eip8037(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasCreate2Eip8037(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	if evm.readOnly {
-		return multigas.ZeroGas(), ErrWriteProtection
+		return GasCosts{}, ErrWriteProtection
 	}
-	multiGas, err := memoryGasCost(mem, memorySize)
+	gas, err := memoryGasCost(mem, memorySize)
 	if err != nil {
-		return multigas.ZeroGas(), err
+		return GasCosts{}, err
 	}
 	size, overflow := stack.back(2).Uint64WithOverflow()
 	if overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+		return GasCosts{}, ErrGasUintOverflow
 	}
 	if err := CheckMaxInitCodeSize(&evm.chainRules, size); err != nil {
-		return multigas.ZeroGas(), err
+		return GasCosts{}, err
 	}
 	// Since size <= MaxInitCodeSizeAmsterdam, these multiplications cannot overflow
 	words := (size + 31) / 32
@@ -663,13 +603,10 @@ func gasCreate2Eip8037(evm *EVM, contract *Contract, stack *Stack, mem *Memory, 
 	// (for address hashing).
 	wordGas := (params.InitCodeWordGas + params.Keccak256WordGas) * words
 
-	if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindComputation, wordGas); overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
-	}
 	// The account-creation state gas is not part of the opcode cost: it is
 	// charged conditionally at the destination access, in the creating frame,
 	// right before the 63/64ths split (see opCreate2).
-	return multiGas, nil
+	return GasCosts{RegularGas: gas + wordGas}, nil
 }
 
 // regularGasCall8038 is the intrinsic regular-gas calculator for CALL in
@@ -693,7 +630,7 @@ func regularGasCall8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory,
 		transferGas = params.CallValueTransferAmsterdam
 	}
 	var overflow bool
-	if gas, overflow = math.SafeAdd(memoryGas.SingleGas(), transferGas); overflow {
+	if gas, overflow = math.SafeAdd(memoryGas, transferGas); overflow {
 		return 0, ErrGasUintOverflow
 	}
 	return gas, nil
@@ -723,22 +660,22 @@ func stateGasCall8037(evm *EVM, contract *Contract, stack *Stack) (uint64, error
 
 // gasSelfdestruct8037And8038 implements the SELFDESTRUCT gas charging under
 // the EIP8037 and EIP-8038.
-func gasSelfdestruct8037And8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasSelfdestruct8037And8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	if evm.readOnly {
-		return multigas.ZeroGas(), ErrWriteProtection
+		return GasCosts{}, ErrWriteProtection
 	}
 	var (
-		multiGas = multigas.ZeroGas()
-		address  = common.Address(stack.peek().Bytes20())
+		gas     GasCosts
+		address = common.Address(stack.peek().Bytes20())
 	)
 	if !evm.StateDB.AddressInAccessList(address) {
 		// If the caller cannot afford the cost, this change will be rolled back.
 		evm.StateDB.AddAddressToAccessList(address)
-		multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindStorageAccessRead, params.ColdAccountAccessAmsterdam)
+		gas.RegularGas = params.ColdAccountAccessAmsterdam
 	}
 	// Check we have enough regular gas before we add the address to the BAL.
-	if contract.Gas.RegularGas < multiGas.SingleGas() {
-		return multiGas, ErrOutOfGas
+	if contract.Gas.RegularGas < gas.RegularGas {
+		return gas, ErrOutOfGas
 	}
 	// Important: use StateDB.Empty instead of !StateDB.Exist. An account may exist
 	// in the current state yet still be considered non-existent by EIP-161 if its
@@ -747,21 +684,21 @@ func gasSelfdestruct8037And8038(evm *EVM, contract *Contract, stack *Stack, mem 
 	//
 	// Funding such an account makes it permanent state growth and must be charged.
 	if evm.StateDB.Empty(address) && evm.StateDB.GetBalance(contract.Address()).Sign() != 0 {
-		multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindStorageAccessWrite, params.AccountWriteAmsterdam)
-		multiGas = multiGas.WithStateGas(params.AccountCreationSize * evm.Context.CostPerStateByte)
+		gas.RegularGas += params.AccountWriteAmsterdam
+		gas.StateGas += params.AccountCreationSize * evm.Context.CostPerStateByte
 	}
-	return multiGas, nil
+	return gas, nil
 }
 
 // gasSStore8037And8038 implements the SSTORE gas charging under EIP-8037 and
 // EIP-8038.
-func gasSStore8037And8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasSStore8037And8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	if evm.readOnly {
-		return multigas.ZeroGas(), ErrWriteProtection
+		return GasCosts{}, ErrWriteProtection
 	}
 	// If we fail the minimum gas availability invariant, fail (0).
 	if contract.Gas.RegularGas <= params.SstoreSentryGasEIP2200 {
-		return multigas.ZeroGas(), errors.New("not enough gas for reentrancy sentry")
+		return GasCosts{}, errors.New("not enough gas for reentrancy sentry")
 	}
 	var (
 		y, x     = stack.back(1), stack.peek()
@@ -769,17 +706,14 @@ func gasSStore8037And8038(evm *EVM, contract *Contract, stack *Stack, mem *Memor
 		stateSet = params.StorageCreationSize * evm.Context.CostPerStateByte
 	)
 	// Check slot presence in the access list
-	access := multigas.ComputationGas(params.WarmStorageAccessAmsterdam)
+	access := params.WarmStorageAccessAmsterdam
 	_, slotPresent := evm.StateDB.SlotInAccessList(contract.Address(), slot)
 	if !slotPresent {
-		access = multigas.MultiGasFromPairs(
-			multigas.Pair{Kind: multigas.ResourceKindStorageAccessRead, Amount: params.ColdStorageAccessAmsterdam - params.WarmStorageAccessAmsterdam},
-			multigas.Pair{Kind: multigas.ResourceKindComputation, Amount: params.WarmStorageAccessAmsterdam},
-		)
+		access = params.ColdStorageAccessAmsterdam
 	}
 	// Check access cost affordability before reading slot
-	if contract.Gas.RegularGas < access.SingleGas() {
-		return multigas.ZeroGas(), errors.New("not enough gas for slot access")
+	if contract.Gas.RegularGas < access {
+		return GasCosts{}, errors.New("not enough gas for slot access")
 	}
 	if !slotPresent {
 		evm.StateDB.AddSlotToAccessList(contract.Address(), slot)
@@ -790,16 +724,19 @@ func gasSStore8037And8038(evm *EVM, contract *Contract, stack *Stack, mem *Memor
 		current, original = evm.StateDB.GetStateAndCommittedState(contract.Address(), slot)
 	)
 	if current == value { // noop (1)
-		return access, nil
+		return GasCosts{RegularGas: access}, nil
 	}
 	if original == current { // first change of the slot (2.1)
 		if original == (common.Hash{}) { // create slot (2.1.1)
-			return access.SaturatingIncrement(multigas.ResourceKindStorageAccessWrite, params.StorageWriteAmsterdam).WithStateGas(stateSet), nil
+			return GasCosts{
+				RegularGas: access + params.StorageWriteAmsterdam,
+				StateGas:   stateSet,
+			}, nil
 		}
 		if value == (common.Hash{}) { // delete slot (2.1.2b)
 			evm.StateDB.AddRefund(params.StorageClearRefundAmsterdam)
 		}
-		return access.SaturatingIncrement(multigas.ResourceKindStorageAccessWrite, params.StorageWriteAmsterdam), nil // write existing slot (2.1.2)
+		return GasCosts{RegularGas: access + params.StorageWriteAmsterdam}, nil // write existing slot (2.1.2)
 	}
 	if original != (common.Hash{}) {
 		if current == (common.Hash{}) { // recreate slot (2.2.1.1)
@@ -814,5 +751,5 @@ func gasSStore8037And8038(evm *EVM, contract *Contract, stack *Stack, mem *Memor
 		}
 		evm.StateDB.AddRefund(params.StorageWriteAmsterdam)
 	}
-	return access, nil // dirty update (2.2)
+	return GasCosts{RegularGas: access}, nil // dirty update (2.2)
 }

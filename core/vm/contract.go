@@ -17,10 +17,8 @@
 package vm
 
 import (
-	"github.com/ethereum/go-ethereum/arbitrum/multigas"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/tracing"
-	"github.com/ethereum/go-ethereum/log"
 	"github.com/holiman/uint256"
 )
 
@@ -51,10 +49,6 @@ type Contract struct {
 	// reservoir, and per-frame usage accumulators. See GasBudget.
 	Gas   GasBudget
 	value *uint256.Int
-
-	// Arbitrum: total used multi-dimensional gas
-	UsedMultiGas     multigas.MultiGas
-	RetainedMultiGas multigas.MultiGas
 }
 
 // NewContract returns a new contract environment for the execution of EVM.
@@ -64,13 +58,11 @@ func NewContract(caller common.Address, address common.Address, value *uint256.I
 		jumpDests = newMapJumpDests()
 	}
 	return &Contract{
-		caller:           caller,
-		address:          address,
-		jumpDests:        jumpDests,
-		Gas:              gas,
-		value:            value,
-		UsedMultiGas:     multigas.ZeroGas(),
-		RetainedMultiGas: multigas.ZeroGas(),
+		caller:    caller,
+		address:   address,
+		jumpDests: jumpDests,
+		Gas:       gas,
+		value:     value,
 	}
 }
 
@@ -219,25 +211,4 @@ func (c *Contract) Value() *uint256.Int {
 func (c *Contract) SetCallCode(hash common.Hash, code []byte) {
 	c.Code = code
 	c.CodeHash = hash
-}
-
-// UseMultiGas attempts the use gas, subtracts it, increments usedMultiGas, and returns true on success
-func (c *Contract) UseMultiGas(multiGas multigas.MultiGas, logger *tracing.Hooks, reason tracing.GasChangeReason) (ok bool) {
-	if !c.chargeRegular(multiGas.SingleGas(), logger, reason) {
-		return false
-	}
-	c.UsedMultiGas.SaturatingAddInto(multiGas)
-	return true
-}
-
-func (c *Contract) GetTotalUsedMultiGas() multigas.MultiGas {
-	var total multigas.MultiGas
-	var underflow bool
-	if total, underflow = c.UsedMultiGas.SafeSub(c.RetainedMultiGas); underflow {
-		// NOTE: This should never happen, but if it does, log it and continue
-		log.Trace("used contract gas underflow", "used", c.UsedMultiGas, "retained", c.RetainedMultiGas)
-		// But since not all places are instrumented yet, clamp to zero for safety
-		return c.UsedMultiGas.SaturatingSub(c.RetainedMultiGas)
-	}
-	return total
 }
