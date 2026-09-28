@@ -226,6 +226,7 @@ func (j *journal) reset() {
 	j.entries = j.entries[:0]
 	j.validRevisions = j.validRevisions[:0]
 	clear(j.mutations)
+	clear(j.zombieEntries)
 	j.nextRevisionId = 0
 }
 
