@@ -251,6 +251,54 @@ func TestBuildCapabilities(t *testing.T) {
 				},
 			},
 		},
+		{
+			name:    "path archive state floored at oldest state block",
+			headNum: 300_000_000,
+			cutoff:  0,
+			ret: HistoryRetention{
+				StateArchive:     true,
+				StateScheme:      rawdb.PathScheme,
+				TrienodeHistory:  -1,
+				OldestStateBlock: 22_207_817,
+			},
+			expected: map[string]CapabilityResource{
+				"blocks": {OldestBlock: hexUintPtr(0)},
+				"state":  {OldestBlock: hexUintPtr(22_207_817)},
+				"stateproofs": {
+					OldestBlock:    hexUintPtr(300_000_000 - corestate.DefaultTriesInMemory + 1),
+					DeleteStrategy: windowStrategy(corestate.DefaultTriesInMemory),
+				},
+			},
+		},
+		{
+			name:    "hash archive state floored at oldest state block",
+			headNum: 300_000_000,
+			cutoff:  0,
+			ret: HistoryRetention{
+				StateArchive:     true,
+				StateScheme:      rawdb.HashScheme,
+				OldestStateBlock: 22_207_817,
+			},
+			expected: map[string]CapabilityResource{
+				"state":       {OldestBlock: hexUintPtr(22_207_817)},
+				"stateproofs": {OldestBlock: hexUintPtr(22_207_817)},
+			},
+		},
+		{
+			name:    "full mode state window clamped to oldest state block",
+			headNum: 22_207_817 + 10,
+			cutoff:  0,
+			ret: HistoryRetention{
+				StateScheme:      rawdb.HashScheme,
+				OldestStateBlock: 22_207_817,
+			},
+			expected: map[string]CapabilityResource{
+				"state": {
+					OldestBlock:    hexUintPtr(22_207_817),
+					DeleteStrategy: windowStrategy(corestate.DefaultTriesInMemory),
+				},
+			},
+		},
 	}
 
 	for _, tt := range tests {

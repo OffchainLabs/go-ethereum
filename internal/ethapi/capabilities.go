@@ -59,6 +59,10 @@ type HistoryRetention struct {
 	// StateScheme is the state storage scheme in use, either "hash" or
 	// "path".
 	StateScheme string
+
+	// Arbitrum: OldestStateBlock is the oldest block with servable state,
+	// which is nonzero on a chain migrated from Arbitrum Classic.
+	OldestStateBlock uint64
 }
 
 // Capabilities reports which historical data the node can serve. It is
@@ -201,6 +205,13 @@ func buildCapabilities(headNum uint64, headHash common.Hash, cutoff uint64, ret 
 			stateproofs = resource(false, 0, 0)
 		default:
 			stateproofs = resource(false, uint64(ret.TrienodeHistory), 0)
+		}
+	}
+
+	// Arbitrum: state below OldestStateBlock can't be served, whatever the window.
+	for _, res := range []*CapabilityResource{&state, &stateproofs} {
+		if res.OldestBlock != nil && uint64(*res.OldestBlock) < ret.OldestStateBlock {
+			res.OldestBlock = capabilityOldestBlock(ret.OldestStateBlock)
 		}
 	}
 
