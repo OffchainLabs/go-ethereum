@@ -512,6 +512,12 @@ func (bc *BlockChain) EnableWitnessStats() bool {
 	return bc.cfg.EnableWitnessStats
 }
 
+// Arbitrum: BlockChainConfig returns a copy of the configuration the chain was
+// created with.
+func (bc *BlockChain) BlockChainConfig() BlockChainConfig {
+	return *bc.cfg
+}
+
 // Arbitrum: WasmStore returns the underlying key-value store used for Stylus
 // activated-program data.
 func (bc *BlockChain) WasmStore() ethdb.KeyValueStore {

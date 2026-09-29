@@ -693,9 +693,18 @@ func (a *APIBackend) HistoryPruningCutoff() uint64 {
 }
 
 func (a *APIBackend) HistoryRetention() ethapi.HistoryRetention {
+	cfg := a.BlockChain().BlockChainConfig()
+	var txIndexHistory uint64
+	if cfg.TxIndexer != nil {
+		txIndexHistory = cfg.TxIndexer.Limit
+	}
 	return ethapi.HistoryRetention{
+		TxIndexHistory:   txIndexHistory,
 		LogIndexHistory:  a.b.config.LogHistory,
 		LogIndexDisabled: a.b.config.LogNoHistory,
+		StateHistory:     cfg.StateHistory,
+		TrienodeHistory:  cfg.TrienodeHistory,
+		StateArchive:     cfg.ArchiveMode,
 		StateScheme:      a.BlockChain().TrieDB().Scheme(),
 	}
 }
