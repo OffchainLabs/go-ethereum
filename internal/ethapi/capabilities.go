@@ -63,6 +63,10 @@ type HistoryRetention struct {
 	// Arbitrum: OldestStateBlock is the oldest block with servable state,
 	// which is nonzero on a chain migrated from Arbitrum Classic.
 	OldestStateBlock uint64
+
+	// Arbitrum: TxIndexDisabled reports whether the transaction lookup
+	// index has been turned off entirely.
+	TxIndexDisabled bool
 }
 
 // Capabilities reports which historical data the node can serve. It is
@@ -174,7 +178,7 @@ func buildCapabilities(headNum uint64, headHash common.Hash, cutoff uint64, ret 
 	}
 	receipts := blocks
 
-	tx := resource(false, ret.TxIndexHistory, cutoff)
+	tx := resource(ret.TxIndexDisabled, ret.TxIndexHistory, cutoff)
 	logs := resource(ret.LogIndexDisabled, ret.LogIndexHistory, cutoff)
 
 	// State availability is determined primarily by gcmode:

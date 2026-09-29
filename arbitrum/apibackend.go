@@ -706,6 +706,7 @@ func (a *APIBackend) HistoryRetention() ethapi.HistoryRetention {
 	}
 	return ethapi.HistoryRetention{
 		TxIndexHistory:   txIndexHistory,
+		TxIndexDisabled:  cfg.TxIndexer == nil,
 		LogIndexHistory:  a.b.config.LogHistory,
 		LogIndexDisabled: a.b.config.LogNoHistory,
 		StateHistory:     cfg.StateHistory,

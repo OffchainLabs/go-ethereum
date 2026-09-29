@@ -252,6 +252,19 @@ func TestBuildCapabilities(t *testing.T) {
 			},
 		},
 		{
+			name:    "tx index disabled",
+			headNum: 5_000_000,
+			cutoff:  0,
+			ret: HistoryRetention{
+				StateScheme:     rawdb.PathScheme,
+				TxIndexHistory:  2_350_000,
+				TxIndexDisabled: true,
+			},
+			expected: map[string]CapabilityResource{
+				"tx": {Disabled: true},
+			},
+		},
+		{
 			name:    "path archive state floored at oldest state block",
 			headNum: 300_000_000,
 			cutoff:  0,
