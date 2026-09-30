@@ -241,7 +241,7 @@ func (a *APIBackend) SyncProgress(ctx context.Context) ethereum.SyncProgress {
 }
 
 func (a *APIBackend) SuggestGasTipCap(ctx context.Context) (*big.Int, error) {
-	return big.NewInt(0), nil // there's no tips in L2
+	return big.NewInt(0), nil // tips are not necessary for inclusion, even with PGA
 }
 
 var errInvalidPercentile = errors.New("invalid reward percentile")
