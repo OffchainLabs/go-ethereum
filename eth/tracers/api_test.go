@@ -534,6 +534,92 @@ func TestTraceCall(t *testing.T) {
 	}
 }
 
+type traceStorageErrorReader struct {
+	state.Reader
+	err error
+}
+
+func (r *traceStorageErrorReader) Storage(addr common.Address, slot common.Hash) (common.Hash, error) {
+	if r.err != nil {
+		return common.Hash{}, r.err
+	}
+	return r.Reader.Storage(addr, slot)
+}
+
+type traceStorageErrorBackend struct {
+	*testBackend
+	err error
+}
+
+func (b *traceStorageErrorBackend) StateAtBlock(ctx context.Context, block *types.Block, base *state.StateDB, readOnly bool, preferDisk bool) (*state.StateDB, StateReleaseFunc, error) {
+	statedb, release, err := b.testBackend.StateAtBlock(ctx, block, base, readOnly, preferDisk)
+	if err != nil {
+		return nil, nil, err
+	}
+	reader, err := statedb.Database().Reader(block.Root())
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	statedb, err = state.NewWithReader(block.Root(), statedb.Database(), &traceStorageErrorReader{Reader: reader, err: b.err})
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	return statedb, release, nil
+}
+
+func TestTraceCallStorageError(t *testing.T) {
+	t.Parallel()
+
+	contract := common.HexToAddress("0xdeadbeef")
+	value := common.HexToHash("0x2a")
+	backend := newTestBackend(t, 0, &core.Genesis{
+		Config: params.TestChainConfig,
+		Alloc: types.GenesisAlloc{
+			contract: {
+				// Return the value of storage slot zero.
+				Code:    common.FromHex("0x60005460005260206000f3"),
+				Storage: map[common.Hash]common.Hash{{}: value},
+			},
+		},
+	}, nil)
+	defer backend.teardown()
+
+	readErr := errors.New("injected storage read failure")
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{name: "successful read"},
+		{name: "failed read", err: readErr},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := NewAPI(&traceStorageErrorBackend{testBackend: backend, err: tc.err})
+			result, err := api.TraceCall(context.Background(), ethapi.TransactionArgs{To: &contract}, rpc.BlockNumberOrHashWithNumber(0), nil)
+			if tc.err != nil {
+				if !errors.Is(err, tc.err) {
+					t.Fatalf("expected storage read error, got %v", err)
+				}
+				if result != nil {
+					t.Fatalf("expected no trace result, got %v", result)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("failed to trace storage read: %v", err)
+			}
+			var traced tracedOpcodeResult
+			if err := json.Unmarshal(result.(json.RawMessage), &traced); err != nil {
+				t.Fatal(err)
+			}
+			if traced.Failed || traced.ReturnValue != value.Hex() {
+				t.Fatalf("unexpected trace: failed=%v returnValue=%s", traced.Failed, traced.ReturnValue)
+			}
+		})
+	}
+}
+
 func TestTraceTransaction(t *testing.T) {
 	t.Parallel()
 
