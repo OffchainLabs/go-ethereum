@@ -19,37 +19,34 @@ package vm
 import (
 	"errors"
 
-	"github.com/ethereum/go-ethereum/arbitrum/multigas"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/math"
 	"github.com/ethereum/go-ethereum/core/tracing"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/params"
 )
 
 func makeGasSStoreFunc(clearingRefund uint64) gasFunc {
-	return func(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+	return func(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 		// Arbitrum: gate the early error return on Amsterdam fork
 		isArbitrumPreAmsterdam := evm.chainRules.IsArbitrum && !evm.chainRules.IsAmsterdam
 		if !isArbitrumPreAmsterdam && evm.readOnly {
-			return multigas.ZeroGas(), ErrWriteProtection
+			return GasCosts{}, ErrWriteProtection
 		}
 		// If we fail the minimum gas availability invariant, fail (0)
 		if contract.Gas.RegularGas <= params.SstoreSentryGasEIP2200 {
-			return multigas.ZeroGas(), errors.New("not enough gas for reentrancy sentry")
+			return GasCosts{}, errors.New("not enough gas for reentrancy sentry")
 		}
 		// Gas sentry honoured, do the actual gas calculation based on the stored value
 		var (
 			y, x              = stack.back(1), stack.peek()
 			slot              = common.Hash(x.Bytes32())
 			current, original = evm.StateDB.GetStateAndCommittedState(contract.Address(), slot)
-			multiGas          = multigas.ZeroGas()
+			cost              = uint64(0)
 		)
 		// Check slot presence in the access list
 		if _, slotPresent := evm.StateDB.SlotInAccessList(contract.Address(), slot); !slotPresent {
-			// Cold slot access considered as storage access read.
-			// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-			multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindStorageAccessRead, params.ColdSloadCostEIP2929)
-
+			cost = params.ColdSloadCostEIP2929
 			// If the caller cannot afford the cost, this change will be rolled back
 			evm.StateDB.AddSlotToAccessList(contract.Address(), slot)
 		}
@@ -58,29 +55,18 @@ func makeGasSStoreFunc(clearingRefund uint64) gasFunc {
 		if current == value { // noop (1)
 			// EIP 2200 original clause:
 			//		return params.SloadGasEIP2200, nil
-
-			// Warm slot read considered as computation (access lists).
-			// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-			multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindComputation, params.WarmStorageReadCostEIP2929)
-			return multiGas, nil // SLOAD_GAS
+			return GasCosts{RegularGas: cost + params.WarmStorageReadCostEIP2929}, nil // SLOAD_GAS
 		}
 		if original == current {
 			if original == (common.Hash{}) { // create slot (2.1.1)
-				// Creating a new slot considered as storage growth.
-				// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-				multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindStorageGrowth, params.SstoreSetGasEIP2200)
-				return multiGas, nil
+				return GasCosts{RegularGas: cost + params.SstoreSetGasEIP2200}, nil
 			}
 			if value == (common.Hash{}) { // delete slot (2.1.2b)
 				evm.StateDB.AddRefund(clearingRefund)
 			}
 			// EIP-2200 original clause:
 			//		return params.SstoreResetGasEIP2200, nil // write existing slot (2.1.2)
-
-			//  Storage slot writes (nonzero → zero) considered as storage access.
-			//  See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-			multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindStorageAccessWrite, params.SstoreResetGasEIP2200-params.ColdSloadCostEIP2929)
-			return multiGas, nil // write existing slot (2.1.2)
+			return GasCosts{RegularGas: cost + (params.SstoreResetGasEIP2200 - params.ColdSloadCostEIP2929)}, nil // write existing slot (2.1.2)
 		}
 		if original != (common.Hash{}) {
 			if current == (common.Hash{}) { // recreate slot (2.2.1.1)
@@ -105,11 +91,7 @@ func makeGasSStoreFunc(clearingRefund uint64) gasFunc {
 		}
 		// EIP-2200 original clause:
 		//return params.SloadGasEIP2200, nil // dirty update (2.2)
-
-		// Warm slot read considered as computation (access lists).
-		// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-		multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindComputation, params.WarmStorageReadCostEIP2929)
-		return multiGas, nil // dirty update (2.2)
+		return GasCosts{RegularGas: cost + params.WarmStorageReadCostEIP2929}, nil // dirty update (2.2)
 	}
 }
 
@@ -118,34 +100,26 @@ func makeGasSStoreFunc(clearingRefund uint64) gasFunc {
 // whose storage is being read) is not yet in accessed_storage_keys,
 // charge 2100 gas and add the pair to accessed_storage_keys.
 // If the pair is already in accessed_storage_keys, charge 100 gas.
-func gasSLoadEIP2929(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasSLoadEIP2929(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	loc := stack.peek()
 	slot := common.Hash(loc.Bytes32())
 	if _, slotPresent := evm.StateDB.SlotInAccessList(contract.Address(), slot); !slotPresent {
 		evm.StateDB.AddSlotToAccessList(contract.Address(), slot)
-		// Cold slot access considered as storage access read.
-		return multigas.MultiGasFromPairs(
-			multigas.Pair{Kind: multigas.ResourceKindStorageAccessRead, Amount: params.ColdSloadCostEIP2929 - params.WarmStorageReadCostEIP2929},
-			multigas.Pair{Kind: multigas.ResourceKindComputation, Amount: params.WarmStorageReadCostEIP2929},
-		), nil
+		return GasCosts{RegularGas: params.ColdSloadCostEIP2929}, nil
 	}
-	// Warm slot access considered as computation (access lists).
-	return multigas.ComputationGas(params.WarmStorageReadCostEIP2929), nil
+	return GasCosts{RegularGas: params.WarmStorageReadCostEIP2929}, nil
 }
 
 // gasSLoad8038 mirrors gasSLoadEIP2929 but uses the EIP-8038 COLD_STORAGE_ACCESS
 // for a cold slot.
-func gasSLoad8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasSLoad8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	loc := stack.peek()
 	slot := common.Hash(loc.Bytes32())
 	if _, slotPresent := evm.StateDB.SlotInAccessList(contract.Address(), slot); !slotPresent {
 		evm.StateDB.AddSlotToAccessList(contract.Address(), slot)
-		return multigas.MultiGasFromPairs(
-			multigas.Pair{Kind: multigas.ResourceKindStorageAccessRead, Amount: params.ColdStorageAccessAmsterdam - params.WarmStorageReadCostEIP2929},
-			multigas.Pair{Kind: multigas.ResourceKindComputation, Amount: params.WarmStorageReadCostEIP2929},
-		), nil
+		return GasCosts{RegularGas: params.ColdStorageAccessAmsterdam}, nil
 	}
-	return multigas.ComputationGas(params.WarmStorageReadCostEIP2929), nil
+	return GasCosts{RegularGas: params.WarmStorageReadCostEIP2929}, nil
 }
 
 // gasExtCodeCopyEIP2929 implements extcodecopy according to EIP-2929
@@ -153,53 +127,53 @@ func gasSLoad8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memor
 // > If the target is not in accessed_addresses,
 // > charge COLD_ACCOUNT_ACCESS_COST gas, and add the address to accessed_addresses.
 // > Otherwise, charge WARM_STORAGE_READ_COST gas.
-func gasExtCodeCopyEIP2929(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasExtCodeCopyEIP2929(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	// memory expansion first (dynamic part of pre-2929 implementation)
-	multiGas, err := gasExtCodeCopy(evm, contract, stack, mem, memorySize)
+	gasCost, err := gasExtCodeCopy(evm, contract, stack, mem, memorySize)
 	if err != nil {
-		return multigas.ZeroGas(), err
+		return GasCosts{}, err
 	}
+	gas := gasCost.RegularGas
 	addr := common.Address(stack.peek().Bytes20())
 	// Check slot presence in the access list
 	if !evm.StateDB.AddressInAccessList(addr) {
 		evm.StateDB.AddAddressToAccessList(addr)
 		var overflow bool
 		// We charge (cold-warm), since 'warm' is already charged as constantGas
-		// Charge cold -> warm delta as storage-access read gas.
-		// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-		if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindStorageAccessRead, params.ColdAccountAccessCostEIP2929-params.WarmStorageReadCostEIP2929); overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
+		if gas, overflow = math.SafeAdd(gas, params.ColdAccountAccessCostEIP2929-params.WarmStorageReadCostEIP2929); overflow {
+			return GasCosts{}, ErrGasUintOverflow
 		}
-		return multiGas, nil
+		return GasCosts{RegularGas: gas}, nil
 	}
-	return multiGas, nil
+	return GasCosts{RegularGas: gas}, nil
 }
 
 // gasExtCodeCopy8038 mirrors gasExtCodeCopyEIP2929 but uses the EIP-8038
 // COLD_ACCOUNT_ACCESS and adds an extra WARM_ACCESS for the second
 // database read EXTCODECOPY performs.
-func gasExtCodeCopy8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasExtCodeCopy8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	// memory expansion first (dynamic part of pre-2929 implementation)
-	multiGas, err := gasExtCodeCopy(evm, contract, stack, mem, memorySize)
+	gasCost, err := gasExtCodeCopy(evm, contract, stack, mem, memorySize)
 	if err != nil {
-		return multigas.ZeroGas(), err
+		return GasCosts{}, err
 	}
+	gas := gasCost.RegularGas
 	addr := common.Address(stack.peek().Bytes20())
 	// Check slot presence in the access list
 	if !evm.StateDB.AddressInAccessList(addr) {
 		evm.StateDB.AddAddressToAccessList(addr)
 		var overflow bool
 		// We charge (cold-warm), since 'warm' is already charged as constantGas
-		if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindStorageAccessRead, params.ColdAccountAccessAmsterdam-params.WarmStorageReadCostEIP2929); overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
+		if gas, overflow = math.SafeAdd(gas, params.ColdAccountAccessAmsterdam-params.WarmStorageReadCostEIP2929); overflow {
+			return GasCosts{}, ErrGasUintOverflow
 		}
 	}
 	// Additional WARM_ACCESS for the second database read (contract code).
 	var overflow bool
-	if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindComputation, params.WarmStorageReadCostEIP2929); overflow {
-		return multigas.ZeroGas(), ErrGasUintOverflow
+	if gas, overflow = math.SafeAdd(gas, params.WarmStorageReadCostEIP2929); overflow {
+		return GasCosts{}, ErrGasUintOverflow
 	}
-	return multiGas, nil
+	return GasCosts{RegularGas: gas}, nil
 }
 
 // gasEip2929AccountCheck checks whether the first stack item (as address) is present in the access list.
@@ -209,47 +183,46 @@ func gasExtCodeCopy8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory,
 // - extcodehash,
 // - extcodesize,
 // - (ext) balance
-func gasEip2929AccountCheck(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasEip2929AccountCheck(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	addr := common.Address(stack.peek().Bytes20())
 	// Check slot presence in the access list
 	if !evm.StateDB.AddressInAccessList(addr) {
 		// If the caller cannot afford the cost, this change will be rolled back
 		evm.StateDB.AddAddressToAccessList(addr)
 		// The warm storage read cost is already charged as constantGas
-		// charge cold -> warm delta as storage access read gas.
-		// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-		return multigas.StorageAccessReadGas(params.ColdAccountAccessCostEIP2929 - params.WarmStorageReadCostEIP2929), nil
+		return GasCosts{RegularGas: params.ColdAccountAccessCostEIP2929 - params.WarmStorageReadCostEIP2929}, nil
 	}
-	return multigas.ZeroGas(), nil
+	return GasCosts{}, nil
 }
 
 // gasEip8038AccountCheck mirrors gasEip2929AccountCheck but uses the EIP-8038
 // COLD_ACCOUNT_ACCESS. Used by BALANCE and EXTCODEHASH.
-func gasEip8038AccountCheck(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasEip8038AccountCheck(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	addr := common.Address(stack.peek().Bytes20())
 	// Check slot presence in the access list
 	if !evm.StateDB.AddressInAccessList(addr) {
 		// If the caller cannot afford the cost, this change will be rolled back
 		evm.StateDB.AddAddressToAccessList(addr)
 		// The warm storage read cost is already charged as constantGas
-		return multigas.StorageAccessReadGas(params.ColdAccountAccessAmsterdam - params.WarmStorageReadCostEIP2929), nil
+		return GasCosts{RegularGas: params.ColdAccountAccessAmsterdam - params.WarmStorageReadCostEIP2929}, nil
 	}
-	return multigas.ZeroGas(), nil
+	return GasCosts{}, nil
 }
 
 // gasExtCodeSize8038 prices EXTCODESIZE under EIP-8038: the gasEip8038AccountCheck
 // surcharge plus an additional WARM_ACCESS for the second database read (code size).
-func gasExtCodeSize8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
-	multiGas, err := gasEip8038AccountCheck(evm, contract, stack, mem, memorySize)
+func gasExtCodeSize8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
+	cost, err := gasEip8038AccountCheck(evm, contract, stack, mem, memorySize)
 	if err != nil {
-		return multigas.ZeroGas(), err
+		return GasCosts{}, err
 	}
 	// Additional WARM_ACCESS for the second database read (contract size).
-	return multiGas.SaturatingIncrement(multigas.ResourceKindComputation, params.WarmStorageReadCostEIP2929), nil
+	cost.RegularGas += params.WarmStorageReadCostEIP2929
+	return cost, nil
 }
 
 func makeCallVariantGasCallEIP2929(oldCalculator gasFunc, addressPosition int) gasFunc {
-	return func(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+	return func(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 		addr := common.Address(stack.back(addressPosition).Bytes20())
 		// Check slot presence in the access list
 		warmAccess := evm.StateDB.AddressInAccessList(addr)
@@ -259,9 +232,9 @@ func makeCallVariantGasCallEIP2929(oldCalculator gasFunc, addressPosition int) g
 		if !warmAccess {
 			evm.StateDB.AddAddressToAccessList(addr)
 			// Charge the remaining difference here already, to correctly calculate available
-			// gas for call as storage access read
-			if !contract.UseMultiGas(multigas.StorageAccessReadGas(coldCost), evm.Config.Tracer, tracing.GasChangeCallStorageColdAccess) {
-				return multigas.ZeroGas(), ErrOutOfGas
+			// gas for call
+			if !contract.chargeRegular(coldCost, evm.Config.Tracer, tracing.GasChangeCallStorageColdAccess) {
+				return GasCosts{}, ErrOutOfGas
 			}
 		}
 		// Now call the old calculator, which takes into account
@@ -269,25 +242,22 @@ func makeCallVariantGasCallEIP2929(oldCalculator gasFunc, addressPosition int) g
 		// - transfer value
 		// - memory expansion
 		// - 63/64ths rule
-		multiGas, err := oldCalculator(evm, contract, stack, mem, memorySize)
+		gasCost, err := oldCalculator(evm, contract, stack, mem, memorySize)
 		if warmAccess || err != nil {
-			return multiGas, err
+			return gasCost, err
 		}
 		// In case of a cold access, we temporarily add the cold charge back, and also
 		// add it to the returned gas. By adding it to the return, it will be charged
 		// outside of this function, as part of the dynamic gas, and that will make it
 		// also become correctly reported to tracers.
 		contract.Gas.RegularGas += coldCost
-		contract.RetainedMultiGas.SaturatingIncrementInto(multigas.ResourceKindStorageAccessRead, coldCost)
 
-		// Cold slot access considered as storage access read.
-		// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
+		gas := gasCost.RegularGas
 		var overflow bool
-		if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindStorageAccessRead, coldCost); overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
+		if gas, overflow = math.SafeAdd(gas, coldCost); overflow {
+			return GasCosts{}, ErrGasUintOverflow
 		}
-
-		return multiGas, nil
+		return GasCosts{RegularGas: gas}, nil
 	}
 }
 
@@ -321,40 +291,36 @@ var (
 
 // makeSelfdestructGasFn can create the selfdestruct dynamic gas function for EIP-2929 and EIP-3529
 func makeSelfdestructGasFn(refundsEnabled bool) gasFunc {
-	gasFunc := func(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+	gasFunc := func(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 		var (
-			multiGas               = multigas.ZeroGas()
+			gas                    uint64
 			address                = common.Address(stack.peek().Bytes20())
 			isArbitrumPreAmsterdam = evm.chainRules.IsArbitrum && !evm.chainRules.IsAmsterdam
 		)
 		// Arbitrum: gate the early error return on Amsterdam fork
 		if !isArbitrumPreAmsterdam && evm.readOnly {
-			return multigas.ZeroGas(), ErrWriteProtection
+			return GasCosts{}, ErrWriteProtection
 		}
 		if !evm.StateDB.AddressInAccessList(address) {
 			// If the caller cannot afford the cost, this change will be rolled back
 			evm.StateDB.AddAddressToAccessList(address)
-			// Cold account access considered as storage access read.
-			// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-			multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindStorageAccessRead, params.ColdAccountAccessCostEIP2929)
+			gas = params.ColdAccountAccessCostEIP2929
 
 			// Terminate the gas measurement if the leftover gas is not sufficient,
 			// it can effectively prevent accessing the states in the following steps
 			// Arbitrum: gate the early termination on Amsterdam fork
-			if !isArbitrumPreAmsterdam && contract.Gas.RegularGas < multiGas.SingleGas() {
-				return multigas.ZeroGas(), ErrOutOfGas
+			if !isArbitrumPreAmsterdam && contract.Gas.RegularGas < gas {
+				return GasCosts{}, ErrOutOfGas
 			}
 		}
 		// if empty and transfers value
 		if evm.StateDB.Empty(address) && evm.StateDB.GetBalance(contract.Address()).Sign() != 0 {
-			// New account creation considered as storage growth.
-			// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-			multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindStorageGrowth, params.CreateBySelfdestructGas)
+			gas += params.CreateBySelfdestructGas
 		}
 		if refundsEnabled && !evm.StateDB.HasSelfDestructed(contract.Address()) {
 			evm.StateDB.AddRefund(params.SelfdestructRefundGas)
 		}
-		return multiGas, nil
+		return GasCosts{RegularGas: gas}, nil
 	}
 	return gasFunc
 }
@@ -374,7 +340,7 @@ var (
 	gasCallCodeEIP7702     = makeCallVariantGasCallEIP7702(gasCallCodeIntrinsic, params.ColdAccountAccessCostEIP2929)
 )
 
-func gasCallEIP7702(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasCallEIP7702(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	// Return early if this call attempts to transfer value in a static context.
 	// Although it's checked in `gasCall`, EIP-7702 loads the target's code before
 	// to determine if it is resolving a delegation. This could incorrectly record
@@ -384,7 +350,7 @@ func gasCallEIP7702(evm *EVM, contract *Contract, stack *Stack, mem *Memory, mem
 	// Arbitrum: gate the early error return on Amsterdam fork
 	isArbitrumPreAmsterdam := evm.chainRules.IsArbitrum && !evm.chainRules.IsAmsterdam
 	if !isArbitrumPreAmsterdam && evm.readOnly && transfersValue {
-		return multigas.ZeroGas(), ErrWriteProtection
+		return GasCosts{}, ErrWriteProtection
 	}
 	return innerGasCallEIP7702(evm, contract, stack, mem, memorySize)
 }
@@ -398,20 +364,19 @@ var (
 
 // gasCall8038 prices CALL for Amsterdam, guarding against value transfers in a
 // read-only context before delegating to the state-gas-aware wrapper.
-func gasCall8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func gasCall8038(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 	transfersValue := !stack.back(2).IsZero()
 	if evm.readOnly && transfersValue {
-		return multigas.ZeroGas(), ErrWriteProtection
+		return GasCosts{}, ErrWriteProtection
 	}
 	return innerGasCall8038(evm, contract, stack, mem, memorySize)
 }
 
-func makeCallVariantGasCallEIP7702(intrinsicFunc gasFunc, coldCost uint64) gasFunc {
-	return func(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+func makeCallVariantGasCallEIP7702(intrinsicFunc intrinsicGasFunc, coldCost uint64) gasFunc {
+	return func(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 		var (
 			eip2929Cost            uint64
 			eip7702Cost            uint64
-			multiGas               = multigas.ZeroGas() // total dynamic gas used
 			addr                   = common.Address(stack.back(1).Bytes20())
 			isArbitrumPreAmsterdam = evm.chainRules.IsArbitrum && !evm.chainRules.IsAmsterdam
 		)
@@ -426,13 +391,10 @@ func makeCallVariantGasCallEIP7702(intrinsicFunc gasFunc, coldCost uint64) gasFu
 			eip2929Cost = coldCost - params.WarmStorageReadCostEIP2929
 
 			// Charge the remaining difference here already, to correctly calculate
-			// gas for call as storage access read
-			if !contract.UseMultiGas(multigas.StorageAccessReadGas(eip2929Cost), evm.Config.Tracer, tracing.GasChangeCallStorageColdAccess) {
-				return multigas.ZeroGas(), ErrOutOfGas
+			// available gas for call
+			if !contract.chargeRegular(eip2929Cost, evm.Config.Tracer, tracing.GasChangeCallStorageColdAccess) {
+				return GasCosts{}, ErrOutOfGas
 			}
-			// Cold slot access considered as storage access read.
-			// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-			multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindStorageAccessRead, eip2929Cost)
 		}
 
 		// Perform the intrinsic cost calculation including:
@@ -440,14 +402,14 @@ func makeCallVariantGasCallEIP7702(intrinsicFunc gasFunc, coldCost uint64) gasFu
 		// - transfer value
 		// - memory expansion
 		// - create new account
-		multiIntrinsicCost, err := intrinsicFunc(evm, contract, stack, mem, memorySize)
+		intrinsicCost, err := intrinsicFunc(evm, contract, stack, mem, memorySize)
 		if err != nil {
 			// Arbitrum: before Amsterdam intrinsicFunc was called after checking if code is a delegation;
 			// to keep block recording backward compatibility we trigger the code read before returning
 			if isArbitrumPreAmsterdam {
 				_ = evm.StateDB.GetCode(addr)
 			}
-			return multigas.ZeroGas(), err
+			return GasCosts{}, err
 		}
 		// Terminate the gas measurement if the leftover gas is not sufficient,
 		// it can effectively prevent accessing the states in the following steps.
@@ -457,9 +419,9 @@ func makeCallVariantGasCallEIP7702(intrinsicFunc gasFunc, coldCost uint64) gasFu
 		// stays in the callGas base below.
 		var chargedIntrinsic uint64
 		if !isArbitrumPreAmsterdam {
-			chargedIntrinsic = multiIntrinsicCost.SingleGas()
+			chargedIntrinsic = intrinsicCost
 			if !contract.chargeRegular(chargedIntrinsic, evm.Config.Tracer, tracing.GasChangeIgnored) {
-				return multigas.ZeroGas(), ErrOutOfGas
+				return GasCosts{}, ErrOutOfGas
 			}
 		}
 
@@ -471,13 +433,9 @@ func makeCallVariantGasCallEIP7702(intrinsicFunc gasFunc, coldCost uint64) gasFu
 				evm.StateDB.AddAddressToAccessList(target)
 				eip7702Cost = coldCost
 			}
-			if !contract.UseMultiGas(multigas.StorageAccessReadGas(eip7702Cost), evm.Config.Tracer, tracing.GasChangeCallStorageColdAccess) {
-				return multigas.ZeroGas(), ErrOutOfGas
+			if !contract.chargeRegular(eip7702Cost, evm.Config.Tracer, tracing.GasChangeCallStorageColdAccess) {
+				return GasCosts{}, ErrOutOfGas
 			}
-			// Target address resolution considered as storage access read.
-			// See rationale in: https://github.com/OffchainLabs/nitro/blob/master/docs/decisions/0002-multi-dimensional-gas-metering.md
-			multiGas = multiGas.SaturatingIncrement(multigas.ResourceKindStorageAccessRead, eip7702Cost)
-
 			// The delegated address has passed its gas check; record it in the
 			// block access list now, before the call's sender-balance and
 			// call-stack-depth checks.
@@ -485,42 +443,47 @@ func makeCallVariantGasCallEIP7702(intrinsicFunc gasFunc, coldCost uint64) gasFu
 		}
 		// Calculate the gas budget for the nested call. The costs defined by
 		// EIP-2929 and EIP-7702 have already been applied.
-		evm.callGasTemp, err = callGas(evm.chainRules.IsEIP150, contract.Gas.RegularGas, multiIntrinsicCost.SingleGas()-chargedIntrinsic, stack.back(0))
+		evm.callGasTemp, err = callGas(evm.chainRules.IsEIP150, contract.Gas.RegularGas, intrinsicCost-chargedIntrinsic, stack.back(0))
 		if err != nil {
-			return multigas.ZeroGas(), err
+			return GasCosts{}, err
 		}
 		// Temporarily add the gas charge back to the contract and return value. By
 		// adding it to the return, it will be charged outside of this function, as
 		// part of the dynamic gas. This will ensure it is correctly reported to
 		// tracers.
-		contract.Gas.RegularGas += multiGas.SingleGas() + chargedIntrinsic
+		contract.Gas.RegularGas += eip2929Cost + eip7702Cost + chargedIntrinsic
 
-		// Undo the UsedRegularGas increments from the direct UseMultiGas and
-		// chargeRegular charges, since this gas will be re-charged via the
-		// returned cost.
-		contract.Gas.UsedRegularGas -= multiGas.SingleGas() + chargedIntrinsic
-		contract.RetainedMultiGas.SaturatingAddInto(multiGas)
+		// Undo the RegularGasUsed increments from the direct UseGas charges,
+		// since this gas will be re-charged via the returned cost.
+		contract.Gas.UsedRegularGas -= eip2929Cost
+		contract.Gas.UsedRegularGas -= eip7702Cost
+		contract.Gas.UsedRegularGas -= chargedIntrinsic
 
 		// Aggregate the gas costs from all components, including EIP-2929, EIP-7702,
 		// the CALL opcode itself, and the cost incurred by nested calls.
-		var overflow bool
-		if multiGas, overflow = multiGas.SafeAdd(multiIntrinsicCost); overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
+		var (
+			overflow  bool
+			totalCost uint64
+		)
+		if totalCost, overflow = math.SafeAdd(eip2929Cost, eip7702Cost); overflow {
+			return GasCosts{}, ErrGasUintOverflow
 		}
-		if multiGas, overflow = multiGas.SafeIncrement(multigas.ResourceKindComputation, evm.callGasTemp); overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
+		if totalCost, overflow = math.SafeAdd(totalCost, intrinsicCost); overflow {
+			return GasCosts{}, ErrGasUintOverflow
 		}
-
-		return multiGas, nil
+		if totalCost, overflow = math.SafeAdd(totalCost, evm.callGasTemp); overflow {
+			return GasCosts{}, ErrGasUintOverflow
+		}
+		return GasCosts{RegularGas: totalCost}, nil
 	}
 }
 
 // makeCallVariantGasCallEIP8037 creates a call gas function for Amsterdam (EIP-8037).
 // It extends the EIP-7702 pattern with state gas handling and GasUsed tracking.
-// regularFunc computes the regular gas (memory + transfer, no new account creation).
+// intrinsicFunc computes the regular gas (memory + transfer, no new account creation).
 // stateGasFunc computes the state gas (new account creation as state gas).
 func makeCallVariantGasCallEIP8037(regularFunc regularGasFunc, stateGasFunc stateGasFunc, coldCost uint64) gasFunc {
-	return func(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (multigas.MultiGas, error) {
+	return func(evm *EVM, contract *Contract, stack *Stack, mem *Memory, memorySize uint64) (GasCosts, error) {
 		var (
 			eip2929Cost uint64
 			eip7702Cost uint64
@@ -531,21 +494,21 @@ func makeCallVariantGasCallEIP8037(regularFunc regularGasFunc, stateGasFunc stat
 			evm.StateDB.AddAddressToAccessList(addr)
 			eip2929Cost = coldCost - params.WarmStorageReadCostEIP2929
 			if !contract.chargeRegular(eip2929Cost, evm.Config.Tracer, tracing.GasChangeCallStorageColdAccess) {
-				return multigas.ZeroGas(), ErrOutOfGas
+				return GasCosts{}, ErrOutOfGas
 			}
 		}
 
 		// Compute regular cost (memory + transfer, no new account creation).
 		regularCost, err := regularFunc(evm, contract, stack, mem, memorySize)
 		if err != nil {
-			return multigas.ZeroGas(), err
+			return GasCosts{}, err
 		}
 
 		// Charge intrinsic cost directly (regular gas). This must happen
 		// BEFORE state gas to prevent reservoir inflation, and also serves
 		// as the OOG guard before stateful operations.
 		if !contract.chargeRegular(regularCost, evm.Config.Tracer, tracing.GasChangeCallOpCode) {
-			return multigas.ZeroGas(), ErrOutOfGas
+			return GasCosts{}, ErrOutOfGas
 		}
 
 		// EIP-7702 delegation check.
@@ -557,7 +520,7 @@ func makeCallVariantGasCallEIP8037(regularFunc regularGasFunc, stateGasFunc stat
 				eip7702Cost = coldCost
 			}
 			if !contract.chargeRegular(eip7702Cost, evm.Config.Tracer, tracing.GasChangeCallStorageColdAccess) {
-				return multigas.ZeroGas(), ErrOutOfGas
+				return GasCosts{}, ErrOutOfGas
 			}
 			// The delegated address has passed its gas check; record it in the
 			// block access list now, before the call's sender-balance and
@@ -568,19 +531,18 @@ func makeCallVariantGasCallEIP8037(regularFunc regularGasFunc, stateGasFunc stat
 		// Compute and charge state gas (new account creation) AFTER regular gas.
 		stateGas, err := stateGasFunc(evm, contract, stack)
 		if err != nil {
-			return multigas.ZeroGas(), err
+			return GasCosts{}, err
 		}
 		if stateGas > 0 {
 			if _, ok := contract.Gas.ChargeState(stateGas); !ok {
-				return multigas.ZeroGas(), ErrOutOfGas
+				return GasCosts{}, ErrOutOfGas
 			}
-			contract.UsedMultiGas.SaturatingAddInto(multigas.ZeroGas().WithStateGas(stateGas))
 		}
 
 		// Calculate the gas budget for the nested call (63/64 rule).
 		evm.callGasTemp, err = callGas(evm.chainRules.IsEIP150, contract.Gas.RegularGas, 0, stack.back(0))
 		if err != nil {
-			return multigas.ZeroGas(), err
+			return GasCosts{}, err
 		}
 
 		// Temporarily undo direct regular charges for tracer reporting.
@@ -591,17 +553,17 @@ func makeCallVariantGasCallEIP8037(regularFunc regularGasFunc, stateGasFunc stat
 		// Aggregate total cost.
 		var (
 			overflow  bool
-			totalCost = multigas.ZeroGas()
+			totalCost uint64
 		)
-		if totalCost, overflow = totalCost.SafeIncrement(multigas.ResourceKindStorageAccessRead, eip2929Cost+eip7702Cost); overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
+		if totalCost, overflow = math.SafeAdd(eip2929Cost, eip7702Cost); overflow {
+			return GasCosts{}, ErrGasUintOverflow
 		}
-		if totalCost, overflow = totalCost.SafeIncrement(multigas.ResourceKindComputation, regularCost); overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
+		if totalCost, overflow = math.SafeAdd(totalCost, regularCost); overflow {
+			return GasCosts{}, ErrGasUintOverflow
 		}
-		if totalCost, overflow = totalCost.SafeIncrement(multigas.ResourceKindComputation, evm.callGasTemp); overflow {
-			return multigas.ZeroGas(), ErrGasUintOverflow
+		if totalCost, overflow = math.SafeAdd(totalCost, evm.callGasTemp); overflow {
+			return GasCosts{}, ErrGasUintOverflow
 		}
-		return totalCost, nil
+		return GasCosts{RegularGas: totalCost}, nil
 	}
 }

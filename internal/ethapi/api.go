@@ -1875,9 +1875,6 @@ func MarshalReceipt(receipt *types.Receipt, blockHash common.Hash, blockNumber u
 	}
 	if chainConfig.IsArbitrum() {
 		fields["gasUsedForL1"] = hexutil.Uint64(receipt.GasUsedForL1)
-		if !receipt.MultiGasUsed.IsZero() {
-			fields["multiGasUsed"] = receipt.MultiGasUsed
-		}
 
 		if chainConfig.IsArbitrumNitro(header.Number) {
 			fields["l1BlockNumber"] = hexutil.Uint64(types.DeserializeHeaderExtraInformation(header).L1BlockNumber)
