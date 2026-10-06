@@ -57,7 +57,6 @@ func (c Config) MarshalTOML() (interface{}, error) {
 		EnablePreimageRecording bool
 		EnableWitnessStats      bool
 		StatelessSelfValidation bool
-		EnableStateSizeTracking bool
 		SnapV2                  bool
 		VMTrace                 string
 		VMTraceJsonConfig       string
@@ -115,7 +114,6 @@ func (c Config) MarshalTOML() (interface{}, error) {
 	enc.EnablePreimageRecording = c.EnablePreimageRecording
 	enc.EnableWitnessStats = c.EnableWitnessStats
 	enc.StatelessSelfValidation = c.StatelessSelfValidation
-	enc.EnableStateSizeTracking = c.EnableStateSizeTracking
 	enc.SnapV2 = c.SnapV2
 	enc.VMTrace = c.VMTrace
 	enc.VMTraceJsonConfig = c.VMTraceJsonConfig
@@ -177,7 +175,6 @@ func (c *Config) UnmarshalTOML(unmarshal func(interface{}) error) error {
 		EnablePreimageRecording *bool
 		EnableWitnessStats      *bool
 		StatelessSelfValidation *bool
-		EnableStateSizeTracking *bool
 		SnapV2                  *bool
 		VMTrace                 *string
 		VMTraceJsonConfig       *string
@@ -317,9 +314,6 @@ func (c *Config) UnmarshalTOML(unmarshal func(interface{}) error) error {
 	}
 	if dec.StatelessSelfValidation != nil {
 		c.StatelessSelfValidation = *dec.StatelessSelfValidation
-	}
-	if dec.EnableStateSizeTracking != nil {
-		c.EnableStateSizeTracking = *dec.EnableStateSizeTracking
 	}
 	if dec.SnapV2 != nil {
 		c.SnapV2 = *dec.SnapV2
