@@ -17,8 +17,8 @@
 package vm
 
 func (c *Contract) BurnGas(amount uint64) error {
-	if _, ok := c.Gas.Charge(GasCosts{RegularGas: amount}); !ok {
-		c.Gas.ChargeRegular(c.Gas.RegularGas)
+	if _, ok := c.Gas.Charge(GasCosts{ExecutionGas: amount}); !ok {
+		c.Gas.ChargeExecution(c.Gas.ExecutionGas)
 		return ErrOutOfGas
 	}
 	return nil

@@ -157,7 +157,7 @@ func TestGasCallIntrinsicAccountLookupOnMemoryError(t *testing.T) {
 			stack.push(new(uint256.Int).SetBytes(common.Address{1}.Bytes()))
 			stack.push(uint256.NewInt(100_000))
 
-			contract := NewContract(common.Address{}, common.Address{}, new(uint256.Int), GasBudget{RegularGas: 100_000}, nil)
+			contract := NewContract(common.Address{}, common.Address{}, new(uint256.Int), GasBudget{ExecutionGas: 100_000}, nil)
 			_, err := gasCallIntrinsic(evm, contract, stack, NewMemory(), 0x1fffffffe1)
 			if !errors.Is(err, ErrGasUintOverflow) {
 				t.Fatalf("unexpected error: got %v, want %v", err, ErrGasUintOverflow)

@@ -311,14 +311,14 @@ type arbosAwarePrecompile interface {
 func RunPrecompiledContract(stateDB StateDB, p PrecompiledContract, address common.Address, input []byte, gas GasBudget, logger *tracing.Hooks, rules params.Rules, cache *PrecompileCache, advancedInfo *AdvancedPrecompileCall) (ret []byte, remaining GasBudget, err error) {
 	advanced, isAdvanced := p.(AdvancedPrecompile)
 	if isAdvanced {
-		return advanced.RunAdvanced(input, gas.RegularGas, advancedInfo)
+		return advanced.RunAdvanced(input, gas.ExecutionGas, advancedInfo)
 	}
 	precompileArbosAware, isPrecompileArbosAware := p.(arbosAwarePrecompile)
 	if isPrecompileArbosAware && advancedInfo != nil {
 		precompileArbosAware.SetArbosVersion(advancedInfo.Evm.Context.ArbOSVersion)
 	}
 	gasCost := p.RequiredGas(input)
-	prior, ok := gas.ChargeRegular(gasCost)
+	prior, ok := gas.ChargeExecution(gasCost)
 	if !ok {
 		return nil, gas, ErrOutOfGas
 	}
