@@ -695,7 +695,12 @@ txloop:
 		// Generate the next state snapshot fast without tracing
 		msg, _ := core.TransactionToMessage(tx, signer, block.BaseFee(), runCtx)
 		statedb.SetTxContext(tx.Hash(), i, uint32(i+1))
-		if _, err := core.ApplyMessage(evm, msg, nil); err != nil {
+		_, err := core.ApplyMessage(evm, msg, nil)
+		if stateErr := statedb.Error(); stateErr != nil {
+			failed = stateErr
+			break txloop
+		}
+		if err != nil {
 			failed = err
 			break txloop
 		}

@@ -628,6 +628,109 @@ func TestTraceCallStorageError(t *testing.T) {
 	}
 }
 
+type traceFirstStorageErrorReader struct {
+	state.Reader
+	err       error
+	reads     atomic.Int32
+	firstRead chan struct{}
+}
+
+func (r *traceFirstStorageErrorReader) Storage(addr common.Address, slot common.Hash) (common.Hash, error) {
+	if r.reads.Add(1) == 1 {
+		close(r.firstRead)
+		if r.err != nil {
+			return common.Hash{}, r.err
+		}
+	}
+	return r.Reader.Storage(addr, slot)
+}
+
+func TestTraceBlockParallelStorageError(t *testing.T) {
+	// This test registers a tracer, so it must not run in parallel.
+	account := newAccounts(1)[0]
+	contract := common.HexToAddress("0xdeadbeef")
+	backend := newTestBackend(t, 1, &core.Genesis{
+		Config: params.TestChainConfig,
+		Alloc: types.GenesisAlloc{
+			account.addr: {Balance: big.NewInt(params.Ether)},
+			contract: {
+				Code:    []byte{byte(vm.PUSH1), 0x00, byte(vm.SLOAD), byte(vm.STOP)},
+				Storage: map[common.Hash]common.Hash{{}: common.HexToHash("0x2a")},
+			},
+		},
+	}, func(i int, b *core.BlockGen) {
+		tx, err := types.SignTx(types.NewTransaction(0, contract, new(big.Int), 50000, b.BaseFee(), nil), types.HomesteadSigner{}, account.key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.AddTx(tx)
+	})
+	defer backend.teardown()
+
+	api := NewAPI(backend)
+	block := backend.chain.GetBlockByNumber(1)
+	parent := backend.chain.GetBlockByNumber(0)
+	readErr := errors.New("injected preparation read failure")
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{name: "successful read"},
+		{name: "failed preparation read", err: readErr},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			statedb, release, err := backend.StateAtBlock(context.Background(), parent, nil, true, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			reader, err := statedb.Database().Reader(parent.Root())
+			if err != nil {
+				t.Fatal(err)
+			}
+			faultReader := &traceFirstStorageErrorReader{Reader: reader, err: tc.err, firstRead: make(chan struct{})}
+			statedb, err = state.NewWithReader(parent.Root(), statedb.Database(), faultReader)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var workerSucceeded atomic.Bool
+			tracerName := "preparationStorageErrorTestTracer"
+			DefaultDirectory.Register(tracerName, func(*Context, json.RawMessage, *params.ChainConfig) (*Tracer, error) {
+				return &Tracer{
+					Hooks: &tracing.Hooks{
+						OnTxStart: func(*tracing.VMContext, *types.Transaction, common.Address) {
+							// The worker's copy predates the failure. Hold it until the
+							// preparation pass performs the only failing storage read.
+							<-faultReader.firstRead
+						},
+					},
+					GetResult: func() (json.RawMessage, error) {
+						workerSucceeded.Store(true)
+						return json.RawMessage(`null`), nil
+					},
+					Stop: func(error) {},
+				}, nil
+			}, true)
+			defer delete(DefaultDirectory.elems, tracerName)
+
+			results, err := api.traceBlockParallel(context.Background(), block, statedb, &TraceConfig{Tracer: &tracerName})
+			if !errors.Is(err, tc.err) {
+				t.Fatalf("expected preparation error %v, got %v", tc.err, err)
+			}
+			if tc.err != nil && results != nil {
+				t.Fatalf("expected no trace results, got %v", results)
+			}
+			if tc.err == nil && (len(results) != 1 || results[0].Error != "") {
+				t.Fatalf("unexpected trace results: %v", results)
+			}
+			if !workerSucceeded.Load() || faultReader.reads.Load() != 2 {
+				t.Fatalf("worker did not finish successfully: succeeded=%v reads=%d", workerSucceeded.Load(), faultReader.reads.Load())
+			}
+		})
+	}
+}
+
 func TestTraceTransaction(t *testing.T) {
 	t.Parallel()
 
