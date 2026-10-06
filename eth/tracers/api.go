@@ -540,7 +540,11 @@ func (api *API) IntermediateRoots(ctx context.Context, hash common.Hash, config 
 		}
 		msg, _ := core.TransactionToMessage(tx, signer, block.BaseFee(), runCtx)
 		statedb.SetTxContext(tx.Hash(), i, uint32(i+1))
-		if _, err := core.ApplyMessage(evm, msg, nil); err != nil {
+		_, err := core.ApplyMessage(evm, msg, nil)
+		if stateErr := statedb.Error(); stateErr != nil {
+			return nil, stateErr
+		}
+		if err != nil {
 			log.Warn("Tracing intermediate roots did not complete", "txindex", i, "txhash", tx.Hash(), "err", err)
 			// We intentionally don't return the error here: if we do, then the RPC server will not
 			// return the roots. Most likely, the caller already knows that a certain transaction fails to
@@ -552,7 +556,11 @@ func (api *API) IntermediateRoots(ctx context.Context, hash common.Hash, config 
 		}
 		// Calling IntermediateRoot will internally call Finalize on the state
 		// so any modifications are written to the trie
-		roots = append(roots, statedb.IntermediateRoot(deleteEmptyObjects))
+		root := statedb.IntermediateRoot(deleteEmptyObjects)
+		if stateErr := statedb.Error(); stateErr != nil {
+			return nil, stateErr
+		}
+		roots = append(roots, root)
 	}
 	return roots, nil
 }
@@ -782,6 +790,9 @@ func (api *API) standardTraceBlockToFile(ctx context.Context, block *types.Block
 		if txHash != (common.Hash{}) && tx.Hash() != txHash {
 			// Process the tx to update state, but don't trace it.
 			_, err := core.ApplyMessage(evm, msg, nil)
+			if stateErr := statedb.Error(); stateErr != nil {
+				return dumps, stateErr
+			}
 			if err != nil {
 				return dumps, err
 			}
@@ -825,6 +836,9 @@ func (api *API) standardTraceBlockToFile(ctx context.Context, block *types.Block
 		if dump != nil {
 			dump.Close()
 			log.Info("Wrote standard trace", "file", dump.Name())
+		}
+		if stateErr := statedb.Error(); stateErr != nil {
+			return dumps, stateErr
 		}
 		if err != nil {
 			return dumps, err

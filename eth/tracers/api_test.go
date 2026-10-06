@@ -534,24 +534,43 @@ func TestTraceCall(t *testing.T) {
 	}
 }
 
-type traceStorageErrorReader struct {
+type traceStateErrorReader struct {
 	state.Reader
-	err error
+	err        error
+	accountErr error
 }
 
-func (r *traceStorageErrorReader) Storage(addr common.Address, slot common.Hash) (common.Hash, error) {
+func (r *traceStateErrorReader) Account(addr common.Address) (*types.StateAccount, error) {
+	if r.accountErr != nil {
+		return nil, r.accountErr
+	}
+	return r.Reader.Account(addr)
+}
+
+func (r *traceStateErrorReader) Storage(addr common.Address, slot common.Hash) (common.Hash, error) {
 	if r.err != nil {
 		return common.Hash{}, r.err
 	}
 	return r.Reader.Storage(addr, slot)
 }
 
-type traceStorageErrorBackend struct {
-	*testBackend
+type traceTrieErrorDatabase struct {
+	state.Database
 	err error
 }
 
-func (b *traceStorageErrorBackend) StateAtBlock(ctx context.Context, block *types.Block, base *state.StateDB, readOnly bool, preferDisk bool) (*state.StateDB, StateReleaseFunc, error) {
+func (db *traceTrieErrorDatabase) OpenTrie(common.Hash) (state.Trie, error) {
+	return nil, db.err
+}
+
+type traceStateErrorBackend struct {
+	*testBackend
+	err        error
+	accountErr error
+	trieErr    error
+}
+
+func (b *traceStateErrorBackend) StateAtBlock(ctx context.Context, block *types.Block, base *state.StateDB, readOnly bool, preferDisk bool) (*state.StateDB, StateReleaseFunc, error) {
 	statedb, release, err := b.testBackend.StateAtBlock(ctx, block, base, readOnly, preferDisk)
 	if err != nil {
 		return nil, nil, err
@@ -561,7 +580,11 @@ func (b *traceStorageErrorBackend) StateAtBlock(ctx context.Context, block *type
 		release()
 		return nil, nil, err
 	}
-	statedb, err = state.NewWithReader(block.Root(), statedb.Database(), &traceStorageErrorReader{Reader: reader, err: b.err})
+	db := statedb.Database()
+	if b.trieErr != nil {
+		db = &traceTrieErrorDatabase{Database: db, err: b.trieErr}
+	}
+	statedb, err = state.NewWithReader(block.Root(), db, &traceStateErrorReader{Reader: reader, err: b.err, accountErr: b.accountErr})
 	if err != nil {
 		release()
 		return nil, nil, err
@@ -603,7 +626,7 @@ func TestTraceCallStorageError(t *testing.T) {
 		{name: "failed read", err: readErr},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			api := NewAPI(&traceStorageErrorBackend{testBackend: backend, err: tc.err})
+			api := NewAPI(&traceStateErrorBackend{testBackend: backend, err: tc.err})
 			result, err := api.TraceCall(context.Background(), ethapi.TransactionArgs{To: &contract}, rpc.BlockNumberOrHashWithNumber(0), nil)
 			if tc.err != nil {
 				if !errors.Is(err, tc.err) {
@@ -1759,6 +1782,69 @@ func TestStandardTraceBlockToFile(t *testing.T) {
 	}
 }
 
+func TestStandardTraceBlockToFileStorageError(t *testing.T) {
+	t.Parallel()
+
+	account := newAccounts(1)[0]
+	contract := common.HexToAddress("0xdeadbeef")
+	backend := newTestBackend(t, 1, &core.Genesis{
+		Config: params.TestChainConfig,
+		Alloc: types.GenesisAlloc{
+			account.addr: {Balance: big.NewInt(params.Ether)},
+			contract: {
+				Code:    []byte{byte(vm.PUSH1), 0x00, byte(vm.SLOAD), byte(vm.STOP)},
+				Storage: map[common.Hash]common.Hash{{}: common.HexToHash("0x2a")},
+			},
+		},
+	}, func(i int, b *core.BlockGen) {
+		for nonce := uint64(0); nonce < 2; nonce++ {
+			tx, err := types.SignTx(types.NewTransaction(nonce, contract, new(big.Int), 50000, b.BaseFee(), nil), types.HomesteadSigner{}, account.key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.AddTx(tx)
+		}
+	})
+	defer backend.teardown()
+
+	block := backend.chain.GetBlockByNumber(1)
+	readErr := errors.New("injected storage read failure")
+	for _, tc := range []struct {
+		name      string
+		config    *StdTraceConfig
+		err       error
+		wantFiles int
+	}{
+		{name: "trace all", wantFiles: 2},
+		{name: "trace selected", config: &StdTraceConfig{TxHash: block.Transactions()[1].Hash()}, wantFiles: 1},
+		{name: "failed traced read", err: readErr, wantFiles: 1},
+		{name: "failed preparation read", config: &StdTraceConfig{TxHash: block.Transactions()[1].Hash()}, err: readErr},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := NewAPI(&traceStateErrorBackend{testBackend: backend, err: tc.err})
+			files, err := api.StandardTraceBlockToFile(context.Background(), block.Hash(), tc.config)
+			for _, name := range files {
+				t.Cleanup(func() { os.Remove(name) })
+			}
+			if !errors.Is(err, tc.err) {
+				t.Fatalf("expected storage error %v, got %v", tc.err, err)
+			}
+			if len(files) != tc.wantFiles {
+				t.Fatalf("expected %d trace files, got %d", tc.wantFiles, len(files))
+			}
+			for _, name := range files {
+				data, err := os.ReadFile(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(data) == 0 {
+					t.Fatal("trace output was not flushed")
+				}
+			}
+		})
+	}
+}
+
 func TestTraceBadBlock(t *testing.T) {
 	t.Parallel()
 
@@ -1956,6 +2042,44 @@ func TestIntermediateRoots(t *testing.T) {
 	if roots[1] == roots[2] {
 		t.Error("root[1] and root[2] should differ (sstore to different slots)")
 	}
+
+	t.Run("storage read failure", func(t *testing.T) {
+		readErr := errors.New("injected storage read failure")
+		api := NewAPI(&traceStateErrorBackend{testBackend: backend, err: readErr})
+		result, err := api.IntermediateRoots(context.Background(), block.Hash(), nil)
+		if !errors.Is(err, readErr) || result != nil {
+			t.Fatalf("expected storage error and no roots, got roots=%v err=%v", result, err)
+		}
+	})
+	t.Run("state error takes precedence over invalid transaction", func(t *testing.T) {
+		readErr := errors.New("injected account read failure")
+		api := NewAPI(&traceStateErrorBackend{testBackend: backend, accountErr: readErr})
+		result, err := api.IntermediateRoots(context.Background(), block.Hash(), nil)
+		if !errors.Is(err, readErr) || result != nil {
+			t.Fatalf("expected account error and no roots, got roots=%v err=%v", result, err)
+		}
+	})
+	t.Run("root computation failure", func(t *testing.T) {
+		trieErr := errors.New("injected trie open failure")
+		api := NewAPI(&traceStateErrorBackend{testBackend: backend, trieErr: trieErr})
+		result, err := api.IntermediateRoots(context.Background(), block.Hash(), nil)
+		if !errors.Is(err, trieErr) || result != nil {
+			t.Fatalf("expected trie error and no roots, got roots=%v err=%v", result, err)
+		}
+	})
+	t.Run("invalid transaction preserves partial roots", func(t *testing.T) {
+		header := block.Header()
+		header.Extra = []byte("invalid nonce")
+		// Repeating the first transaction makes the second nonce invalid.
+		invalid := types.NewBlockWithHeader(header).WithBody(types.Body{
+			Transactions: []*types.Transaction{block.Transactions()[0], block.Transactions()[0]},
+		})
+		rawdb.WriteBadBlock(backend.chaindb, invalid)
+		result, err := api.IntermediateRoots(context.Background(), invalid.Hash(), nil)
+		if err != nil || !reflect.DeepEqual(result, roots[:1]) {
+			t.Fatalf("expected the first root and no error, got roots=%v err=%v", result, err)
+		}
+	})
 
 	// Intermediate roots of a bad block
 	rawdb.WriteBadBlock(backend.chaindb, block)
