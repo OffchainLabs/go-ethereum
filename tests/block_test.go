@@ -99,7 +99,8 @@ func TestExecutionSpecBlocktests(t *testing.T) {
 	bt.skipLoad(`^cancun/eip6780_selfdestruct/selfdestruct/delegatecall_from_new_contract_to_pre_existing_contract.json`)
 	bt.skipLoad(`^cancun/eip6780_selfdestruct/selfdestruct/create_selfdestruct_same_tx.json`)
 
-	// Broken tests
+	// EIP-7610 is not implemented: a non-empty storage trie alone does not
+	// reject contract creation.
 	bt.skipLoad(`.*eip7610_create_collision/initcollision/.*`)
 	bt.skipLoad(`.*eip7610_create_collision/revert_in_create/.*`)
 
