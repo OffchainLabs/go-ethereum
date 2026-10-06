@@ -19,14 +19,14 @@ package vm
 import "github.com/ethereum/go-ethereum/common"
 
 var (
-	PrecompiledContractsBeforeArbOS30       = make(map[common.Address]PrecompiledContract)
+	PrecompiledContractsBeforeArbOS30       = make(PrecompiledContracts)
 	PrecompiledAddressesBeforeArbOS30       []common.Address
-	PrecompiledContractsStartingFromArbOS30 = make(map[common.Address]PrecompiledContract)
+	PrecompiledContractsStartingFromArbOS30 = make(PrecompiledContracts)
 	PrecompiledAddressesStartingFromArbOS30 []common.Address
-	PrecompiledContractsStartingFromArbOS41 = make(map[common.Address]PrecompiledContract)
+	PrecompiledContractsStartingFromArbOS41 = make(PrecompiledContracts)
 	PrecompiledAddressesStartingFromArbOS41 []common.Address
-	PrecompiledContractsStartingFromArbOS50 = make(map[common.Address]PrecompiledContract)
+	PrecompiledContractsStartingFromArbOS50 = make(PrecompiledContracts)
 	PrecompiledAddressesStartingFromArbOS50 []common.Address
-	PrecompiledContractsStartingFromArbOS60 = make(map[common.Address]PrecompiledContract)
+	PrecompiledContractsStartingFromArbOS60 = make(PrecompiledContracts)
 	PrecompiledAddressesStartingFromArbOS60 []common.Address
 )
