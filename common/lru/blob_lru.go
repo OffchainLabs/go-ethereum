@@ -108,12 +108,21 @@ func (c *SizeConstrainedCache[K, V]) Get(key K) (V, bool) {
 	return c.lru.Get(key)
 }
 
+// Size returns how many bytes the cache is currently holding, as measured
+// against its constraint.
+func (c *SizeConstrainedCache[K, V]) Size() uint64 {
+	c.lock.Lock()
+	defer c.lock.Unlock()
+
+	return c.size
+}
+
 func (c *SizeConstrainedCache[K, V]) Remove(key K) {
 	c.lock.Lock()
 	defer c.lock.Unlock()
 
 	if v, ok := c.lru.Peek(key); ok {
-		c.size -= uint64(len(v))
+		c.size -= c.entrySize(key, v)
 		c.lru.Remove(key)
 	}
 }
