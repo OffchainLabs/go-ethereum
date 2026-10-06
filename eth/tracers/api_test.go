@@ -579,7 +579,15 @@ func TestTraceCallStorageError(t *testing.T) {
 		Alloc: types.GenesisAlloc{
 			contract: {
 				// Return the value of storage slot zero.
-				Code:    common.FromHex("0x60005460005260206000f3"),
+				Code: []byte{
+					0x60, 0x00, // PUSH1 0x00
+					0x54,       // SLOAD: load storage slot zero
+					0x60, 0x00, // PUSH1 0x00
+					0x52,       // MSTORE: store the value at memory offset zero
+					0x60, 0x20, // PUSH1 0x20: return size
+					0x60, 0x00, // PUSH1 0x00: return offset
+					0xf3, // RETURN
+				},
 				Storage: map[common.Hash]common.Hash{{}: value},
 			},
 		},
