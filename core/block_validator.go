@@ -200,7 +200,7 @@ func (v *BlockValidator) ValidateState(block *types.Block, statedb *state.StateD
 	}
 	// Validate the state root against the received state root and throw
 	// an error if they don't match.
-	rules := v.config.Rules(header.Number, header.Difficulty.Sign() == 0, header.Time)
+	rules := v.config.Rules(header.Number, header.Difficulty.Sign() == 0, header.Time, arbosVersion)
 	if root := statedb.IntermediateRoot(rules); header.Root != root {
 		return fmt.Errorf("invalid merkle root (remote: %x local: %x) dberr: %w", header.Root, root, statedb.Error())
 	}
