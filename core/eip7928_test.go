@@ -118,7 +118,7 @@ func assertParallelEquiv(t *testing.T, gspec *Genesis, engine consensus.Engine, 
 	if block.AccessList() == nil {
 		return // not a parallel-eligible block
 	}
-	bc, err := NewBlockChain(rawdb.NewMemoryDatabase(), gspec, engine, nil)
+	bc, err := NewBlockChain(rawdb.NewMemoryDatabase(), nil, gspec, engine, nil)
 	if err != nil {
 		t.Fatalf("new blockchain: %v", err)
 	}
@@ -133,7 +133,8 @@ func assertParallelEquiv(t *testing.T, gspec *Genesis, engine consensus.Engine, 
 	if err != nil {
 		t.Fatalf("parallel process: %v", err)
 	}
-	parRoot := parState.IntermediateRoot(gspec.Config.Rules(block.Number(), block.Difficulty().Sign() == 0, block.Time()))
+	arbosVersion := types.DeserializeHeaderExtraInformation(block.Header()).ArbOSFormatVersion
+	parRoot := parState.IntermediateRoot(gspec.Config.Rules(block.Number(), block.Difficulty().Sign() == 0, block.Time(), arbosVersion))
 
 	// Sequential path, forced explicitly via DisableParallelExecution.
 	seqState, err := bc.State()
