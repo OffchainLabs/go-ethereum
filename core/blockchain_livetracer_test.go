@@ -154,7 +154,7 @@ func tracedChain(t *testing.T, config *params.ChainConfig) (*BlockChain, *types.
 	options := DefaultConfig().WithStateScheme(rawdb.HashScheme)
 	options.VmConfig = vm.Config{Tracer: recorder.hooks()}
 
-	chain, err := NewBlockChain(rawdb.NewMemoryDatabase(), gspec, engine, options)
+	chain, err := NewBlockChain(rawdb.NewMemoryDatabase(), nil, gspec, engine, options)
 	if err != nil {
 		t.Fatalf("failed to create chain: %v", err)
 	}
