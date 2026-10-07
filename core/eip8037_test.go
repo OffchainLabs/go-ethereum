@@ -985,7 +985,7 @@ func TestParallelReservationOverflowRejected(t *testing.T) {
 	})
 	valid := blocks[0]
 
-	bc, err := NewBlockChain(rawdb.NewMemoryDatabase(), env.gspec, engine, nil)
+	bc, err := NewBlockChain(rawdb.NewMemoryDatabase(), nil, env.gspec, engine, nil)
 	if err != nil {
 		t.Fatalf("new blockchain: %v", err)
 	}
@@ -1051,7 +1051,7 @@ func TestParallelAbortsOnWorkerFailure(t *testing.T) {
 		t.Fatal("test block has no access list, the parallel processor would not run")
 	}
 
-	bc, err := NewBlockChain(rawdb.NewMemoryDatabase(), env.gspec, engine, nil)
+	bc, err := NewBlockChain(rawdb.NewMemoryDatabase(), nil, env.gspec, engine, nil)
 	if err != nil {
 		t.Fatalf("new blockchain: %v", err)
 	}
