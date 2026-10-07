@@ -45,7 +45,7 @@ func (api *DebugAPI) ReplayBadBlock(ctx context.Context, hash common.Hash) (map[
 	if parent == nil {
 		return nil, fmt.Errorf("parent block %#x not found", block.ParentHash())
 	}
-	statedb, release, err := api.eth.stateAtBlock(ctx, parent, nil, false, false)
+	statedb, release, err := api.eth.stateAtBlock(ctx, parent, nil, nil, false, false)
 	if err != nil {
 		return nil, fmt.Errorf("parent state unavailable: %w", err)
 	}
@@ -119,7 +119,7 @@ func (api *DebugAPI) replayBuild(ctx context.Context, block *types.Block, stated
 	defer evm.Release()
 
 	var (
-		signer    = types.MakeSigner(config, header.Number, header.Time)
+		signer    = types.MakeSigner(config, header.Number, header.Time, evm.Context.ArbOSVersion)
 		gp        = core.NewGasPool(header.GasLimit)
 		blockAL   = bal.NewConstructionBlockAccessList()
 		blockHash = block.Hash()
@@ -138,13 +138,13 @@ func (api *DebugAPI) replayBuild(ctx context.Context, block *types.Block, stated
 
 	// applyReverted executes a tx that was reverted during building.
 	applyReverted := func(tx *types.Transaction) {
-		msg, err := core.TransactionToMessage(tx, signer, header.BaseFee)
+		msg, err := core.TransactionToMessage(tx, signer, header.BaseFee, core.NewMessageReplayContext())
 		if err != nil {
 			return
 		}
 		statedb.SetTxContext(tx.Hash(), tcount, uint32(tcount+1))
 		snap, gpSnap := statedb.Snapshot(), gp.Snapshot()
-		_, _, err = core.ApplyTransactionWithEVM(ctx, msg, gp, statedb, header.Number, blockHash, header.Time, tx, evm)
+		_, _, _, err = core.ApplyTransactionWithEVM(ctx, msg, gp, statedb, header.Number, blockHash, header.Time, tx, evm, nil)
 		if err == nil {
 			txRLP, _ := rlp.EncodeToBytes(tx)
 			log.Warn("Expect the transaction to be failed", "index", tcount, "hash", tx.Hash(), "rlp", txRLP)
@@ -161,12 +161,12 @@ func (api *DebugAPI) replayBuild(ctx context.Context, block *types.Block, stated
 			break
 		}
 		tx := committed[k]
-		msg, err := core.TransactionToMessage(tx, signer, header.BaseFee)
+		msg, err := core.TransactionToMessage(tx, signer, header.BaseFee, core.NewMessageReplayContext())
 		if err != nil {
 			return nil, nil, 0, common.Hash{}, fmt.Errorf("could not convert tx %d [%v]: %w", k, tx.Hash().Hex(), err)
 		}
 		statedb.SetTxContext(tx.Hash(), tcount, uint32(tcount+1))
-		receipt, txBal, err := core.ApplyTransactionWithEVM(ctx, msg, gp, statedb, header.Number, blockHash, header.Time, tx, evm)
+		receipt, txBal, _, err := core.ApplyTransactionWithEVM(ctx, msg, gp, statedb, header.Number, blockHash, header.Time, tx, evm, nil)
 		if err != nil {
 			return nil, nil, 0, common.Hash{}, fmt.Errorf("could not apply committed tx %d [%v]: %w", k, tx.Hash().Hex(), err)
 		}
