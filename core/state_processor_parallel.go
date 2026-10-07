@@ -68,7 +68,8 @@ func supportsParallelExecution(block *types.Block, config *params.ChainConfig, w
 	}
 	// Disable the parallel execution if either the Amsterdam hasn't been
 	// activated, or the accessList is not accessible.
-	return block.AccessList() != nil && config.IsAmsterdam(block.Number(), block.Time())
+	arbosVersion := types.DeserializeHeaderExtraInformation(block.Header()).ArbOSFormatVersion
+	return block.AccessList() != nil && config.IsAmsterdam(block.Number(), block.Time(), arbosVersion)
 }
 
 // txExecResult holds the per-transaction outcome of parallel execution.
@@ -137,7 +138,7 @@ func (p *StateProcessor) processParallel(ctx context.Context, block *types.Block
 		txs    = block.Transactions()
 		start  = time.Now()
 
-		signer    = types.MakeSigner(config, header.Number, header.Time)
+		signer    = types.MakeSigner(config, header.Number, header.Time, types.DeserializeHeaderExtraInformation(header).ArbOSFormatVersion)
 		context   = NewEVMBlockContext(header, p.chain, nil)
 		postIndex = uint32(len(txs) + 1)
 		db        = statedb.Database()
@@ -177,7 +178,7 @@ func (p *StateProcessor) processParallel(ctx context.Context, block *types.Block
 		stateApply = time.Since(start)
 
 		start = time.Now()
-		statedb.IntermediateRoot(config.Rules(header.Number, header.Difficulty.Sign() == 0, header.Time))
+		statedb.IntermediateRoot(config.Rules(header.Number, header.Difficulty.Sign() == 0, header.Time, context.ArbOSVersion))
 		stateHash = time.Since(start)
 		return statedb.Error()
 	})
@@ -245,7 +246,7 @@ func (p *StateProcessor) processParallel(ctx context.Context, block *types.Block
 		receipt := res.receipt
 
 		gasLimit := txs[i].Gas()
-		if err := gp.CheckGasAmsterdam(min(gasLimit, params.MaxTxGas), gasLimit); err != nil {
+		if err := gp.CheckGasAmsterdam(min(gasLimit, params.MaxTxGasRenamedForNitroMerges), gasLimit); err != nil {
 			return nil, fmt.Errorf("could not apply tx %d [%v]: %w", i, txs[i].Hash().Hex(), err)
 		}
 		if err := gp.ChargeGasAmsterdam(res.execution, res.state, receipt.GasUsed); err != nil {
@@ -425,7 +426,7 @@ func (p *StateProcessor) executeTransactionsParallel(ctx context.Context, block 
 					return nil
 				}
 				tx := txs[i]
-				msg, err := TransactionToMessage(tx, signer, header.BaseFee)
+				msg, err := TransactionToMessage(tx, signer, header.BaseFee, NewMessageReplayContext())
 				if err != nil {
 					return fmt.Errorf("could not apply tx %d [%v]: %w", i, tx.Hash().Hex(), err)
 				}
@@ -442,7 +443,7 @@ func (p *StateProcessor) executeTransactionsParallel(ctx context.Context, block 
 				// A transaction-local gas pool, sized to the block gas limit so
 				// that an oversized transaction is rejected before it runs.
 				gp := NewGasPool(gasLimit)
-				receipt, accessList, err := ApplyTransactionWithEVM(ctx, msg, gp, sdb, blockNumber, blockHash, context.Time, tx, evm)
+				receipt, accessList, _, err := ApplyTransactionWithEVM(ctx, msg, gp, sdb, blockNumber, blockHash, context.Time, tx, evm, nil)
 				if err != nil {
 					return fmt.Errorf("could not apply tx %d [%v]: %w", i, tx.Hash().Hex(), err)
 				}
