@@ -4555,7 +4555,8 @@ func TestCreateAccessListAuthorizationGas(t *testing.T) {
 				To:                &accounts[0].addr,
 				AuthorizationList: authList,
 			}
-			estimated, err := api.EstimateGas(context.Background(), args, nil, nil, nil)
+			latest := rpc.LatestBlockNumber
+			estimated, err := api.EstimateGas(context.Background(), args, &rpc.BlockNumberOrHash{BlockNumber: &latest}, nil, nil)
 			require.NoError(t, err)
 
 			args.Gas = &estimated
