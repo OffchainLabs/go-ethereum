@@ -19,7 +19,6 @@ package vm
 import (
 	"math/big"
 
-	"github.com/ethereum/go-ethereum/arbitrum/multigas"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/log"
@@ -43,19 +42,22 @@ func (evm *EVM) JumpDests() JumpDestCache {
 }
 
 type TxProcessingHook interface {
-	StartTxHook() (bool, multigas.MultiGas, error, []byte) // return 4-tuple rather than *struct to avoid an import cycle
-	GasChargingHook(gasRemaining *uint64, intrinsicGas uint64) (common.Address, multigas.MultiGas, error)
+	StartTxHook() (bool, uint64, error, []byte) // return 4-tuple rather than *struct to avoid an import cycle
+	GasChargingHook(gasRemaining *uint64, intrinsicGas uint64) (common.Address, error)
 	// RevertedTxHook handles pre-recorded reverted transactions and filtered transactions.
-	// Returns updated multigas and an error if the tx should not execute normally.
+	// Returns an error if the tx should not execute normally.
 	// If error is non-nil, the transaction should be treated as reverted.
-	RevertedTxHook(gasRemaining *uint64, usedMultiGas multigas.MultiGas) (multigas.MultiGas, error)
+	RevertedTxHook(gasRemaining *uint64) error
 	PushContract(contract *Contract)
 	PopContract()
 	HeldGas() uint64
 	NonrefundableGas() uint64
 	CollectTips() bool
 	PosterGas() uint64
-	EndTxHook(totalGasUsed uint64, usedMultiGas multigas.MultiGas, evmSuccess bool)
+	// EndTxHook runs after gas settlement. gasLeft is the gas returned to the
+	// sender, gasUsedBeforeRefund is the gas charged before the EIP-3529 refund
+	// was applied, and gasRefund is that refund.
+	EndTxHook(gasLeft uint64, gasUsedBeforeRefund uint64, gasRefund uint64, evmSuccess bool)
 	ScheduledTxes() types.Transactions
 	L1BlockNumber(blockCtx BlockContext) (uint64, error)
 	L1BlockHash(blockCtx BlockContext, l1BlocKNumber uint64) (common.Hash, error)
@@ -70,12 +72,12 @@ type DefaultTxProcessor struct {
 	evm *EVM
 }
 
-func (p DefaultTxProcessor) StartTxHook() (bool, multigas.MultiGas, error, []byte) {
-	return false, multigas.ZeroGas(), nil, nil
+func (p DefaultTxProcessor) StartTxHook() (bool, uint64, error, []byte) {
+	return false, 0, nil, nil
 }
 
-func (p DefaultTxProcessor) GasChargingHook(_ *uint64, _ uint64) (common.Address, multigas.MultiGas, error) {
-	return p.evm.Context.Coinbase, multigas.ZeroGas(), nil
+func (p DefaultTxProcessor) GasChargingHook(_ *uint64, _ uint64) (common.Address, error) {
+	return p.evm.Context.Coinbase, nil
 }
 
 func (p DefaultTxProcessor) PushContract(_ *Contract) {}
@@ -90,7 +92,7 @@ func (p DefaultTxProcessor) CollectTips() bool { return true }
 
 func (p DefaultTxProcessor) PosterGas() uint64 { return 0 }
 
-func (p DefaultTxProcessor) EndTxHook(_ uint64, _ multigas.MultiGas, _ bool) {}
+func (p DefaultTxProcessor) EndTxHook(_ uint64, _ uint64, _ uint64, _ bool) {}
 
 func (p DefaultTxProcessor) ScheduledTxes() types.Transactions {
 	return types.Transactions{}
@@ -124,6 +126,6 @@ func (p DefaultTxProcessor) IsCalldataPricingIncreaseEnabled() bool {
 	return true
 }
 
-func (p DefaultTxProcessor) RevertedTxHook(_ *uint64, usedMultiGas multigas.MultiGas) (multigas.MultiGas, error) {
-	return usedMultiGas, nil
+func (p DefaultTxProcessor) RevertedTxHook(_ *uint64) error {
+	return nil
 }

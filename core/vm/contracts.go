@@ -31,7 +31,6 @@ import (
 	"github.com/consensys/gnark-crypto/ecc/bls12-381/fp"
 	"github.com/consensys/gnark-crypto/ecc/bls12-381/fr"
 	patched_big "github.com/ethereum/go-bigmodexpfix/src/math/big"
-	"github.com/ethereum/go-ethereum/arbitrum/multigas"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/bitutil"
 	"github.com/ethereum/go-ethereum/core/tracing"
@@ -292,7 +291,7 @@ type AdvancedPrecompileCall struct {
 }
 
 type AdvancedPrecompile interface {
-	RunAdvanced(input []byte, suppliedGas uint64, advancedInfo *AdvancedPrecompileCall) (ret []byte, remaining GasBudget, usedMultiGas multigas.MultiGas, err error)
+	RunAdvanced(input []byte, suppliedGas uint64, advancedInfo *AdvancedPrecompileCall) (ret []byte, remaining GasBudget, err error)
 	PrecompiledContract
 }
 
@@ -306,8 +305,7 @@ type arbosAwarePrecompile interface {
 // - the returned bytes,
 // - the remaining gas budget,
 // - any error that occurred
-func RunPrecompiledContract(stateDB StateDB, p PrecompiledContract, address common.Address, input []byte, gas GasBudget, logger *tracing.Hooks, rules params.Rules, advancedInfo *AdvancedPrecompileCall) (ret []byte, remaining GasBudget, usedMultiGas multigas.MultiGas, err error) {
-	suppliedGas := gas.RegularGas
+func RunPrecompiledContract(stateDB StateDB, p PrecompiledContract, address common.Address, input []byte, gas GasBudget, logger *tracing.Hooks, rules params.Rules, advancedInfo *AdvancedPrecompileCall) (ret []byte, remaining GasBudget, err error) {
 	advanced, isAdvanced := p.(AdvancedPrecompile)
 	if isAdvanced {
 		return advanced.RunAdvanced(input, gas.RegularGas, advancedInfo)
@@ -319,8 +317,7 @@ func RunPrecompiledContract(stateDB StateDB, p PrecompiledContract, address comm
 	gasCost := p.RequiredGas(input)
 	prior, ok := gas.ChargeRegular(gasCost)
 	if !ok {
-		gas.ChargeRegular(gas.RegularGas)
-		return nil, gas, multigas.ComputationGas(suppliedGas), ErrOutOfGas
+		return nil, gas, ErrOutOfGas
 	}
 	if logger.HasGasHook() {
 		logger.EmitGasChange(prior.AsTracing(), gas.AsTracing(), tracing.GasChangeCallPrecompiledContract)
@@ -331,7 +328,7 @@ func RunPrecompiledContract(stateDB StateDB, p PrecompiledContract, address comm
 		stateDB.Touch(address)
 	}
 	output, err := p.Run(input)
-	return output, gas, multigas.ComputationGas(gasCost), err
+	return output, gas, err
 }
 
 // ecrecover implemented as a native contract.

@@ -29,7 +29,6 @@ import (
 	"github.com/kylelemons/godebug/diff"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ethereum/go-ethereum/arbitrum/multigas"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/params"
 	"github.com/ethereum/go-ethereum/rlp"
@@ -600,13 +599,12 @@ func TestReceiptStorageRlpRoundTripVariants(t *testing.T) {
 		in   *Receipt
 	}{
 		{
-			name: "DynamicFeeTxTypeZeroMultiGas",
+			name: "DynamicFeeTxType",
 			in: &Receipt{
 				Type:              DynamicFeeTxType,
 				Status:            ReceiptStatusSuccessful,
 				CumulativeGasUsed: 111,
 				GasUsedForL1:      0,
-				MultiGasUsed:      multigas.ZeroGas(),
 			},
 		},
 		{
@@ -617,22 +615,10 @@ func TestReceiptStorageRlpRoundTripVariants(t *testing.T) {
 				CumulativeGasUsed: 222,
 				GasUsedForL1:      80,
 				ContractAddress:   addr,
-				MultiGasUsed:      multigas.ZeroGas(),
 			},
 		},
 		{
-			name: "DynamicFeeTxTypeWithNonZeroMultiGas",
-			in: &Receipt{
-				Type:              DynamicFeeTxType,
-				Status:            ReceiptStatusSuccessful,
-				CumulativeGasUsed: 333,
-				GasUsedForL1:      450,
-				ContractAddress:   common.Address{},
-				MultiGasUsed:      multigas.ComputationGas(100),
-			},
-		},
-		{
-			name: "ArbitrumRetryTxTypeWithContractAddrAndNonZeroMultiGas",
+			name: "ArbitrumRetryTxTypeWithContractAddr",
 			in: &Receipt{
 				Type:              ArbitrumRetryTxType,
 				Status:            ReceiptStatusSuccessful,
@@ -640,10 +626,6 @@ func TestReceiptStorageRlpRoundTripVariants(t *testing.T) {
 				GasUsedForL1:      60,
 				ContractAddress:   addr,
 				Logs:              nil,
-				MultiGasUsed: multigas.MultiGasFromPairs(
-					multigas.Pair{Kind: multigas.ResourceKindComputation, Amount: 10},
-					multigas.Pair{Kind: multigas.ResourceKindL2Calldata, Amount: 20},
-				),
 			},
 		},
 	}
@@ -664,7 +646,6 @@ func TestReceiptStorageRlpRoundTripVariants(t *testing.T) {
 			require.Equal(t, tc.in.CumulativeGasUsed, got.CumulativeGasUsed, "cumulativeGasUsed")
 			require.Equal(t, tc.in.GasUsedForL1, got.GasUsedForL1, "gasUsedForL1")
 			require.Equal(t, tc.in.ContractAddress, got.ContractAddress, "contractAddress")
-			require.True(t, reflect.DeepEqual(tc.in.MultiGasUsed, got.MultiGasUsed), "multigasUsed")
 		})
 	}
 }

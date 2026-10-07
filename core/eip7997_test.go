@@ -95,7 +95,7 @@ func TestEIP7997FactoryDeploys(t *testing.T) {
 
 	input := append(append([]byte{}, salt[:]...), initcode...)
 
-	ret, _, _, err := amsterdamCoreEVM(sdb).Call(caller, params.DeterministicFactoryAddress, input, vm.NewGasBudget(10_000_000, 0), new(uint256.Int))
+	ret, _, err := amsterdamCoreEVM(sdb).Call(caller, params.DeterministicFactoryAddress, input, vm.NewGasBudget(10_000_000, 0), new(uint256.Int))
 	if err != nil {
 		t.Fatalf("factory call failed: %v", err)
 	}

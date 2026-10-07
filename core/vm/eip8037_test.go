@@ -78,7 +78,7 @@ func run8037(t *testing.T, code []byte, gas GasBudget, value *uint256.Int, setup
 		setup(statedb, self)
 	}
 	statedb.Finalise(true)
-	ret, result, _, err := amsterdam8037EVM(statedb).Call(common.Address{}, self, nil, gas, value)
+	ret, result, err := amsterdam8037EVM(statedb).Call(common.Address{}, self, nil, gas, value)
 	assertBudgetSane(t, gas, result)
 	return ret, result, err
 }
