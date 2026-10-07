@@ -2438,7 +2438,7 @@ func decodeJournal(t *testing.T, db ethdb.Database) *syncProgressV2 {
 
 func assertAccountBalance(t *testing.T, db ethdb.Database, hash common.Hash, want uint64) {
 	t.Helper()
-	data := rawdb.ReadAccountSnapshot(db, hash)
+	data, _ := rawdb.ReadAccountSnapshot(db, hash)
 	if len(data) == 0 {
 		t.Fatalf("account %x missing from flat state", hash)
 	}
@@ -2521,7 +2521,7 @@ func testReenableAfterCompletedSyncPurges(t *testing.T, scheme string, headNum u
 	// orphan row is gone.
 	assertAccountBalance(t, fix.db, fix.hashX, 10)
 	assertAccountBalance(t, fix.db, fix.hashY, 2000)
-	if data := rawdb.ReadAccountSnapshot(fix.db, orphan); len(data) != 0 {
+	if data, _ := rawdb.ReadAccountSnapshot(fix.db, orphan); len(data) != 0 {
 		t.Errorf("orphan account row should be wiped, got %x", data)
 	}
 }
@@ -3717,7 +3717,7 @@ func suspendChunkedContractSync(t *testing.T, db ethdb.Database, scheme string, 
 	}
 	downloaded := 0
 	for _, entry := range stElems {
-		if len(rawdb.ReadStorageSnapshot(db, contractHash, common.BytesToHash(entry.k))) > 0 {
+		if v, _ := rawdb.ReadStorageSnapshot(db, contractHash, common.BytesToHash(entry.k)); len(v) > 0 {
 			downloaded++
 		}
 	}
@@ -3844,7 +3844,7 @@ func testPivotMoveAbortsEmptiedStorage(t *testing.T, scheme string) {
 
 	// Not a single downloaded slot may survive.
 	for _, entry := range stElemsA {
-		if v := rawdb.ReadStorageSnapshot(db, contractHash, common.BytesToHash(entry.k)); len(v) != 0 {
+		if v, _ := rawdb.ReadStorageSnapshot(db, contractHash, common.BytesToHash(entry.k)); len(v) != 0 {
 			t.Errorf("stale slot %x survived the emptied contract: %x", entry.k, v)
 		}
 	}
@@ -4000,7 +4000,7 @@ func testShortAccountResponseKeepsSuspendedStorage(t *testing.T, scheme string) 
 	verifyTrie(scheme, db, root, t)
 
 	for _, entry := range stElems {
-		if len(rawdb.ReadStorageSnapshot(db, contractHash, common.BytesToHash(entry.k))) == 0 {
+		if v, _ := rawdb.ReadStorageSnapshot(db, contractHash, common.BytesToHash(entry.k)); len(v) == 0 {
 			t.Errorf("missing slot %x after resumed download", entry.k)
 		}
 	}
