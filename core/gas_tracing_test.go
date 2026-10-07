@@ -96,7 +96,7 @@ func (p *gasPrinter) hooks() *tracing.Hooks {
 func runTraced(alloc types.GenesisAlloc, tx *types.Transaction) {
 	p := &gasPrinter{}
 	evm := amsterdamTracedEVM(mkState(senderAlloc(alloc)), p.hooks())
-	msg, err := TransactionToMessage(tx, signer8037, evm.Context.BaseFee)
+	msg, err := TransactionToMessage(tx, signer8037, evm.Context.BaseFee, NewMessageReplayContext())
 	if err != nil {
 		panic(err)
 	}
@@ -339,7 +339,7 @@ func Example_haltedBeforeFrame() {
 	recipient := common.HexToAddress("0xc0ffee")
 	tx := types.MustSignNewTx(senderKey, signer8037, &types.DynamicFeeTx{
 		ChainID: cfg8037.ChainID, Nonce: 0, To: &recipient, Value: big.NewInt(1),
-		Gas: params.MaxTxGas + 1000, GasFeeCap: big.NewInt(0), GasTipCap: big.NewInt(0),
+		Gas: params.MaxTxGasRenamedForNitroMerges + 1000, GasFeeCap: big.NewInt(0), GasTipCap: big.NewInt(0),
 		AccessList: types.AccessList{{Address: common.HexToAddress("0xdead"), StorageKeys: make([]common.Hash, 4094)}},
 	})
 	runTraced(nil, tx)
