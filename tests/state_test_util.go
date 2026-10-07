@@ -245,10 +245,10 @@ func (t *StateTest) Run(subtest StateSubtest, vmconfig vm.Config, snapshotter bo
 			if err != nil {
 				return fmt.Errorf("failed to get chain config: %w", err)
 			}
-			number := new(big.Int).SetUint64(t.json.Env.Number)
+			block := t.genesis(config).ToBlock()
 			isMerge := config.IsLondon(new(big.Int)) && t.json.Env.Random != nil
-			// State tests never run with an Arbitrum chain config, so the ArbOS version is irrelevant.
-			root = st.StateDB.IntermediateRoot(config.Rules(number, isMerge, t.json.Env.Timestamp, 0))
+			rules := config.Rules(block.Number(), isMerge, block.Time(), types.DeserializeHeaderExtraInformation(block.Header()).ArbOSFormatVersion)
+			root = st.StateDB.IntermediateRoot(rules)
 			if root != common.Hash(post.Root) {
 				return fmt.Errorf("post-state root does not match the pre-state root, indicates an error in the test: got %x, want %x", root, post.Root)
 			}
