@@ -166,7 +166,7 @@ func (eth *Ethereum) hashState(ctx context.Context, block *types.Block, base *st
 			return nil, nil, fmt.Errorf("processing block %d failed: %v", current.NumberU64(), err)
 		}
 		// Finalize the state so any modifications are written to the trie
-		rules := eth.blockchain.Config().Rules(current.Number(), current.Difficulty().Sign() == 0, current.Time(), types.DeserializeHeaderExtraInformation(current.Header()).ArbOSFormatVersion)
+		rules := types.RulesForHeader(eth.blockchain.Config(), current.Header())
 		root, err := statedb.Commit(rules, current.NumberU64())
 		if err != nil {
 			return nil, nil, fmt.Errorf("stateAtBlock commit failed, number %d root %v: %w",

@@ -1820,7 +1820,7 @@ func (bc *BlockChain) writeBlockWithState(block *types.Block, receipts []*types.
 		err          error
 		root         common.Hash
 		hasStateHook = bc.logger != nil && bc.logger.OnStateUpdate != nil
-		rules        = bc.chainConfig.Rules(block.Number(), block.Difficulty().Sign() == 0, block.Time(), types.DeserializeHeaderExtraInformation(block.Header()).ArbOSFormatVersion)
+		rules        = types.RulesForHeader(bc.chainConfig, block.Header())
 	)
 	if hasStateHook {
 		r, update, err := statedb.CommitWithUpdate(rules, block.NumberU64())

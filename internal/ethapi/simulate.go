@@ -460,11 +460,7 @@ func (sim *simulator) sanitizeCall(call *TransactionArgs, state vm.StateDB, head
 }
 
 func (sim *simulator) activePrecompiles(base *types.Header) vm.PrecompiledContracts {
-	var (
-		isMerge = (base.Difficulty.Sign() == 0)
-		rules   = sim.chainConfig.Rules(base.Number, isMerge, base.Time, types.DeserializeHeaderExtraInformation(base).ArbOSFormatVersion)
-	)
-	return vm.ActivePrecompiledContracts(rules)
+	return vm.ActivePrecompiledContracts(types.RulesForHeader(sim.chainConfig, base))
 }
 
 // sanitizeChain checks the chain integrity. Specifically it checks that

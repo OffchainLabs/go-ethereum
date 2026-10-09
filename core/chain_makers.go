@@ -442,7 +442,7 @@ func GenerateChain(config *params.ChainConfig, parent *types.Block, engine conse
 		block := AssembleBlock(cm, b.header, statedb, &body, b.receipts, b.bal)
 
 		// Write state changes to db
-		rules := config.Rules(b.header.Number, b.header.Difficulty.Sign() == 0, b.header.Time, types.DeserializeHeaderExtraInformation(b.header).ArbOSFormatVersion)
+		rules := types.RulesForHeader(config, b.header)
 		root, err := statedb.Commit(rules, b.header.Number.Uint64())
 		if err != nil {
 			panic(fmt.Sprintf("state write error: %v", err))

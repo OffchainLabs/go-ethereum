@@ -77,7 +77,6 @@ func ExecuteStateless(ctx context.Context, config *params.ChainConfig, vmconfig 
 	}
 	// Almost everything validated, but receipt and state root needs to be returned
 	receiptRoot := types.DeriveSha(res.Receipts, trie.NewStackTrie(nil))
-	arbosVersion := types.DeserializeHeaderExtraInformation(block.Header()).ArbOSFormatVersion
-	stateRoot := db.IntermediateRoot(config.Rules(block.Number(), block.Difficulty().Sign() == 0, block.Time(), arbosVersion))
+	stateRoot := db.IntermediateRoot(types.RulesForHeader(config, block.Header()))
 	return stateRoot, receiptRoot, nil
 }

@@ -178,7 +178,7 @@ func (p *StateProcessor) processParallel(ctx context.Context, block *types.Block
 		stateApply = time.Since(start)
 
 		start = time.Now()
-		statedb.IntermediateRoot(config.Rules(header.Number, header.Difficulty.Sign() == 0, header.Time, context.ArbOSVersion))
+		statedb.IntermediateRoot(types.RulesForHeader(config, header))
 		stateHash = time.Since(start)
 		return statedb.Error()
 	})

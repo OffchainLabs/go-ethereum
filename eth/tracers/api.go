@@ -525,7 +525,7 @@ func (api *API) IntermediateRoots(ctx context.Context, hash common.Hash, config 
 		vmctx       = core.NewEVMBlockContext(block.Header(), api.chainContext(ctx), nil)
 		signer      = types.MakeSigner(api.backend.ChainConfig(), block.Number(), block.Time(), vmctx.ArbOSVersion)
 		chainConfig = api.backend.ChainConfig()
-		rules       = chainConfig.Rules(block.Number(), block.Difficulty().Sign() == 0, block.Time(), vmctx.ArbOSVersion)
+		rules       = types.RulesForHeader(chainConfig, block.Header())
 		evm         = vm.NewEVM(vmctx, statedb, chainConfig, vm.Config{})
 	)
 	defer evm.Release()

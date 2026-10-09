@@ -133,8 +133,7 @@ func assertParallelEquiv(t *testing.T, gspec *Genesis, engine consensus.Engine, 
 	if err != nil {
 		t.Fatalf("parallel process: %v", err)
 	}
-	arbosVersion := types.DeserializeHeaderExtraInformation(block.Header()).ArbOSFormatVersion
-	parRoot := parState.IntermediateRoot(gspec.Config.Rules(block.Number(), block.Difficulty().Sign() == 0, block.Time(), arbosVersion))
+	parRoot := parState.IntermediateRoot(types.RulesForHeader(gspec.Config, block.Header()))
 
 	// Sequential path, forced explicitly via DisableParallelExecution.
 	seqState, err := bc.State()

@@ -332,8 +332,7 @@ func (r *RecordingDatabase) dereferenceRoot(root common.Hash) {
 func (r *RecordingDatabase) addStateVerify(statedb *state.StateDB, block *types.Block) (*state.StateDB, error) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
-	arbosVersion := types.DeserializeHeaderExtraInformation(block.Header()).ArbOSFormatVersion
-	rules := r.bc.Config().Rules(block.Number(), block.Difficulty().Sign() == 0, block.Time(), arbosVersion)
+	rules := types.RulesForHeader(r.bc.Config(), block.Header())
 	result, err := statedb.Commit(rules, block.NumberU64())
 	if err != nil {
 		return nil, err
