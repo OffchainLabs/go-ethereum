@@ -591,6 +591,18 @@ func TestSelfdestructStateTracer(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			// The post-6780 cases run on a config merged up to the latest fork,
+			// whose system calls invalidate the block unless their contracts are
+			// deployed. Anything the case allocated explicitly wins.
+			if tt.genesis.Alloc == nil {
+				tt.genesis.Alloc = types.GenesisAlloc{}
+			}
+			for addr, account := range core.SystemContractAllocs() {
+				if _, ok := tt.genesis.Alloc[addr]; !ok {
+					tt.genesis.Alloc[addr] = account
+				}
+			}
+
 			var (
 				signer = types.HomesteadSigner{}
 				tx     *types.Transaction
@@ -620,7 +632,7 @@ func TestSelfdestructStateTracer(t *testing.T) {
 			}
 			context := core.NewEVMBlockContext(block.Header(), blockchain, nil)
 			evm := vm.NewEVM(context, hookedState, tt.genesis.Config, vm.Config{Tracer: tracer.Hooks()})
-			_, _, _, err = core.ApplyTransactionWithEVM(msg, core.NewGasPool(tx.Gas()), statedb, block.Number(), block.Hash(), block.Time(), tx, evm, nil)
+			_, _, _, err = core.ApplyTransactionWithEVM(t.Context(), msg, core.NewGasPool(tx.Gas()), statedb, block.Number(), block.Hash(), block.Time(), tx, evm, nil)
 			if err != nil {
 				t.Fatalf("failed to execute transaction: %v", err)
 			}

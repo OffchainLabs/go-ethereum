@@ -157,7 +157,7 @@ func TestGasCallIntrinsicAccountLookupOnMemoryError(t *testing.T) {
 			stack.push(new(uint256.Int).SetBytes(common.Address{1}.Bytes()))
 			stack.push(uint256.NewInt(100_000))
 
-			contract := NewContract(common.Address{}, common.Address{}, new(uint256.Int), GasBudget{RegularGas: 100_000}, nil)
+			contract := NewContract(common.Address{}, common.Address{}, new(uint256.Int), GasBudget{ExecutionGas: 100_000}, nil)
 			_, err := gasCallIntrinsic(evm, contract, stack, NewMemory(), 0x1fffffffe1)
 			if !errors.Is(err, ErrGasUintOverflow) {
 				t.Fatalf("unexpected error: got %v, want %v", err, ErrGasUintOverflow)
@@ -207,7 +207,7 @@ func TestEIP2200(t *testing.T) {
 		statedb.CreateAccount(address)
 		statedb.SetCode(address, hexutil.MustDecode(tt.input), tracing.CodeChangeUnspecified)
 		statedb.SetState(address, common.Hash{}, common.BytesToHash([]byte{tt.original}))
-		statedb.Finalise(true) // Push the state into the "original" slot
+		statedb.Finalise(params.Rules{IsEIP158: true}) // Push the state into the "original" slot
 
 		vmctx := BlockContext{
 			CanTransfer: func(StateDB, common.Address, *uint256.Int) bool { return true },
@@ -258,7 +258,7 @@ func TestCreateGas(t *testing.T) {
 			statedb, _ := state.New(types.EmptyRootHash, state.NewDatabaseForTesting())
 			statedb.CreateAccount(address)
 			statedb.SetCode(address, hexutil.MustDecode(tt.code), tracing.CodeChangeUnspecified)
-			statedb.Finalise(true)
+			statedb.Finalise(params.Rules{IsEIP158: true})
 			vmctx := BlockContext{
 				CanTransfer: func(StateDB, common.Address, *uint256.Int) bool { return true },
 				Transfer:    func(StateDB, common.Address, common.Address, *uint256.Int, *params.Rules) {},
