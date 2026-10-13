@@ -98,7 +98,7 @@ func newTxIndexer(config *TxIndexerConfig, chain *BlockChain) *txIndexer {
 		db:            chain.db,
 		term:          make(chan chan struct{}),
 		closed:        make(chan struct{}),
-		headCh:        make(chan ChainHeadEvent),
+		headCh:        make(chan ChainHeadEvent, 16),
 	}
 	indexer.headSub = chain.SubscribeChainHeadEvent(indexer.headCh)
 	indexer.head.Store(indexer.resolveHead())
