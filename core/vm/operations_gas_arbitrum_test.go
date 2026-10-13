@@ -57,8 +57,8 @@ type gasBreakdown struct {
 
 func (g gasBreakdown) gasCosts() GasCosts {
 	return GasCosts{
-		RegularGas: g.computation + g.storageRead + g.storageWrite + g.storageGrowth,
-		StateGas:   g.stateGas,
+		ExecutionGas: g.computation + g.storageRead + g.storageWrite + g.storageGrowth,
+		StateGas:     g.stateGas,
 	}
 }
 
@@ -90,7 +90,7 @@ func TestArbitrumAmsterdamGasFailureOrdering(t *testing.T) {
 				stack.push(new(uint256.Int).SetBytes(slot.Bytes()))
 			},
 			pre: expectation{
-				gas:   GasCosts{RegularGas: params.SstoreResetGas},
+				gas:   GasCosts{ExecutionGas: params.SstoreResetGas},
 				reads: []stateRead{{method: "GetStateAndCommittedState", address: contractAddress}},
 			},
 			post: expectation{err: ErrWriteProtection},
@@ -104,7 +104,7 @@ func TestArbitrumAmsterdamGasFailureOrdering(t *testing.T) {
 				stack.push(new(uint256.Int).SetBytes(slot.Bytes()))
 			},
 			pre: expectation{
-				gas:   GasCosts{RegularGas: params.SloadGasEIP2200},
+				gas:   GasCosts{ExecutionGas: params.SloadGasEIP2200},
 				reads: []stateRead{{method: "GetStateAndCommittedState", address: contractAddress}},
 			},
 			post: expectation{err: ErrWriteProtection},
@@ -119,7 +119,7 @@ func TestArbitrumAmsterdamGasFailureOrdering(t *testing.T) {
 				stack.push(new(uint256.Int).SetBytes(slot.Bytes()))
 			},
 			pre: expectation{
-				gas:   GasCosts{RegularGas: params.WarmStorageReadCostEIP2929},
+				gas:   GasCosts{ExecutionGas: params.WarmStorageReadCostEIP2929},
 				reads: []stateRead{{method: "GetStateAndCommittedState", address: contractAddress}},
 			},
 			post: expectation{err: ErrWriteProtection},
@@ -136,7 +136,7 @@ func TestArbitrumAmsterdamGasFailureOrdering(t *testing.T) {
 				stack.push(new(uint256.Int))
 			},
 			pre: expectation{
-				gas:   GasCosts{RegularGas: params.CallValueTransferGas},
+				gas:   GasCosts{ExecutionGas: params.CallValueTransferGas},
 				reads: []stateRead{{method: "Empty", address: targetAddress}},
 			},
 			post: expectation{err: ErrWriteProtection},
@@ -149,7 +149,7 @@ func TestArbitrumAmsterdamGasFailureOrdering(t *testing.T) {
 				stack.push(new(uint256.Int).SetBytes(targetAddress.Bytes()))
 			},
 			pre: expectation{
-				gas: GasCosts{RegularGas: params.SelfdestructGasEIP150},
+				gas: GasCosts{ExecutionGas: params.SelfdestructGasEIP150},
 				reads: []stateRead{
 					{method: "Empty", address: targetAddress},
 					{method: "GetBalance", address: contractAddress},
@@ -188,7 +188,7 @@ func TestArbitrumAmsterdamGasFailureOrdering(t *testing.T) {
 				stack.push(new(uint256.Int))
 			},
 			pre: expectation{
-				gas: GasCosts{RegularGas: params.CallValueTransferGas},
+				gas: GasCosts{ExecutionGas: params.CallValueTransferGas},
 				reads: []stateRead{
 					{method: "Empty", address: targetAddress},
 					{method: "GetCode", address: targetAddress},
@@ -208,7 +208,7 @@ func TestArbitrumAmsterdamGasFailureOrdering(t *testing.T) {
 				stack.push(new(uint256.Int))
 			},
 			pre: expectation{
-				gas:   GasCosts{RegularGas: params.CallValueTransferGas},
+				gas:   GasCosts{ExecutionGas: params.CallValueTransferGas},
 				reads: []stateRead{{method: "Empty", address: targetAddress}},
 			},
 			post: expectation{err: ErrOutOfGas},
@@ -221,7 +221,7 @@ func TestArbitrumAmsterdamGasFailureOrdering(t *testing.T) {
 				stack.push(new(uint256.Int).SetBytes(targetAddress.Bytes()))
 			},
 			pre: expectation{
-				gas: GasCosts{RegularGas: params.ColdAccountAccessCostEIP2929},
+				gas: GasCosts{ExecutionGas: params.ColdAccountAccessCostEIP2929},
 				reads: []stateRead{
 					{method: "Empty", address: targetAddress},
 					{method: "GetBalance", address: contractAddress},
@@ -243,7 +243,7 @@ func TestArbitrumAmsterdamGasFailureOrdering(t *testing.T) {
 				stack.push(new(uint256.Int))
 			},
 			pre: expectation{
-				gas:   GasCosts{RegularGas: 1},
+				gas:   GasCosts{ExecutionGas: 1},
 				reads: []stateRead{{method: "GetCode", address: targetAddress}},
 			},
 			post: expectation{err: ErrOutOfGas},
@@ -633,8 +633,8 @@ func TestArbitrumAmsterdamCallFailureOrdering(t *testing.T) {
 					if want.errContains != "" && !strings.Contains(err.Error(), want.errContains) {
 						t.Fatalf("unexpected error text: got %q, want it to contain %q", err, want.errContains)
 					}
-					if leftOverGas.RegularGas != 0 {
-						t.Fatalf("unexpected leftover gas: got %d, want 0", leftOverGas.RegularGas)
+					if leftOverGas.ExecutionGas != 0 {
+						t.Fatalf("unexpected leftover gas: got %d, want 0", leftOverGas.ExecutionGas)
 					}
 					var relevantReads []stateRead
 					for _, read := range stateDB.reads {
@@ -764,7 +764,7 @@ func TestArbitrumAmsterdamCallSuccess(t *testing.T) {
 					wantGas := want.gasCosts()
 					// State gas spills into regular gas since the call's state
 					// reservoir starts empty.
-					if wantLeft := gasLimit - wantGas.RegularGas - wantGas.StateGas; leftOverGas.RegularGas != wantLeft {
+					if wantLeft := gasLimit - wantGas.ExecutionGas - wantGas.StateGas; leftOverGas.ExecutionGas != wantLeft {
 						t.Fatalf("unexpected leftover gas: got %d, want %d", leftOverGas, wantLeft)
 					}
 					if test.verify != nil {

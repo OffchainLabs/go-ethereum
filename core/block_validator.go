@@ -127,7 +127,7 @@ func (v *BlockValidator) ValidateBody(block *types.Block) error {
 			computed := block.AccessList().Hash()
 			if *block.Header().BlockAccessListHash != computed {
 				return fmt.Errorf("access list hash mismatch, computed: %x, remote: %x", computed, *block.Header().BlockAccessListHash)
-			} else if err := block.AccessList().Validate(v.config.Rules(block.Number(), true, block.Time(), arbosVersion), block.GasLimit(), len(block.Transactions())); err != nil {
+			} else if err := block.AccessList().Validate(types.RulesForHeader(v.config, block.Header()), block.GasLimit(), len(block.Transactions())); err != nil {
 				return fmt.Errorf("invalid block access list: %v", err)
 			}
 		}
@@ -157,11 +157,7 @@ func (v *BlockValidator) ValidateState(block *types.Block, statedb *state.StateD
 	}
 	// Validate the received block's bloom with the one derived from the generated receipts.
 	// For valid blocks this should always validate to true.
-	//
-	// Receipts must go through MakeReceipt to calculate the receipt's bloom
-	// already. Merge the receipt's bloom together instead of recalculating
-	// everything.
-	rbloom := types.MergeBloom(res.Receipts)
+	rbloom := res.blockBloom()
 	if rbloom != header.Bloom {
 		return fmt.Errorf("invalid bloom (remote: %x  local: %x)", header.Bloom, rbloom)
 	}
@@ -170,28 +166,8 @@ func (v *BlockValidator) ValidateState(block *types.Block, statedb *state.StateD
 	if stateless {
 		return nil
 	}
-	resultCh := make(chan error, 1)
-	go func() {
-		resultCh <- v.validateResult(block, header, res)
-	}()
-	// Validate the state root against the received state root and throw
-	// an error if they don't match.
-	var rootErr error
-	if root := statedb.IntermediateRoot(v.config.IsEIP158(header.Number)); header.Root != root {
-		rootErr = fmt.Errorf("invalid merkle root (remote: %x local: %x) dberr: %w", header.Root, root, statedb.Error())
-	}
-	if err := <-resultCh; err != nil {
-		return err
-	}
-	return rootErr
-}
-
-// validateResult validates the derivable fields of the block header (receipt
-// root, requests hash and the block access list hash) against the provided
-// process result.
-func (v *BlockValidator) validateResult(block *types.Block, header *types.Header, res *ProcessResult) error {
 	// The receipt Trie's root (R = (Tr [[H1, R1], ... [Hn, Rn]]))
-	receiptSha := types.DeriveSha(res.Receipts, trie.NewStackTrie(nil))
+	receiptSha := res.receiptRoot()
 	if receiptSha != header.ReceiptHash {
 		return fmt.Errorf("invalid receipt root hash (remote: %x local: %x)", header.ReceiptHash, receiptSha)
 	}
@@ -218,9 +194,15 @@ func (v *BlockValidator) validateResult(block *types.Block, header *types.Header
 		if local != remote {
 			return fmt.Errorf("access list hash mismatch, local: %x, remote: %x", local, remote)
 		}
-		if err := enc.Validate(v.config.Rules(block.Number(), true, block.Time(), arbosVersion), block.GasLimit(), len(block.Transactions())); err != nil {
+		if err := enc.Validate(types.RulesForHeader(v.config, header), block.GasLimit(), len(block.Transactions())); err != nil {
 			return fmt.Errorf("invalid block access list: %v", err)
 		}
+	}
+	// Validate the state root against the received state root and throw
+	// an error if they don't match.
+	rules := types.RulesForHeader(v.config, header)
+	if root := statedb.IntermediateRoot(rules); header.Root != root {
+		return fmt.Errorf("invalid merkle root (remote: %x local: %x) dberr: %w", header.Root, root, statedb.Error())
 	}
 	return nil
 }

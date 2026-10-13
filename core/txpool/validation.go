@@ -71,8 +71,7 @@ func ValidateTransaction(tx *types.Transaction, head *types.Header, signer types
 		return fmt.Errorf("%w: transaction size %v, limit %v", ErrOversizedData, tx.Size(), opts.MaxSize)
 	}
 	// Ensure only transactions that have been enabled are accepted
-	arbosVersion := types.DeserializeHeaderExtraInformation(head).ArbOSFormatVersion
-	rules := opts.Config.Rules(head.Number, head.Difficulty.Sign() == 0, head.Time, arbosVersion)
+	rules := types.RulesForHeader(opts.Config, head)
 	if !rules.IsBerlin && tx.Type() != types.LegacyTxType {
 		return fmt.Errorf("%w: type %d rejected, pool not yet in Berlin", core.ErrTxTypeNotSupported, tx.Type())
 	}

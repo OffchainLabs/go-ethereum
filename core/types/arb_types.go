@@ -689,3 +689,19 @@ func DeserializeHeaderExtraInformation(header *Header) HeaderInfo {
 	}
 	return extra
 }
+
+// RulesForHeader derives the chain rules in effect for header's block.
+// isMerge mirrors core.NewEVMBlockContext, which sets Random for zero-difficulty
+// headers and for any header carrying an ArbOS version: Arbitrum headers have
+// Difficulty == 1, so a difficulty-only check would disable every post-merge
+// fork rule for them while the EVM executes with those rules enabled.
+func RulesForHeader(config *params.ChainConfig, header *Header) params.Rules {
+	return RulesForHeaderWithArbOSVersion(config, header, DeserializeHeaderExtraInformation(header).ArbOSFormatVersion)
+}
+
+// RulesForHeaderWithArbOSVersion is RulesForHeader for callers that already
+// hold the ArbOS version encoded in header.
+func RulesForHeaderWithArbOSVersion(config *params.ChainConfig, header *Header, arbosVersion uint64) params.Rules {
+	isMerge := header.Difficulty.Sign() == 0 || arbosVersion > 0
+	return config.Rules(header.Number, isMerge, header.Time, arbosVersion)
+}

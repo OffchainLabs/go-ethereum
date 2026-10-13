@@ -131,3 +131,61 @@ func TestDeserializeHeaderExtraInformation(t *testing.T) {
 		})
 	}
 }
+
+func TestRulesForHeader(t *testing.T) {
+	arbConfig := &params.ChainConfig{
+		LondonBlock:         new(big.Int),
+		ArbitrumChainParams: params.ArbitrumChainParams{EnableArbOS: true},
+	}
+	vanillaConfig := &params.ChainConfig{
+		LondonBlock:  new(big.Int),
+		ShanghaiTime: new(uint64),
+		CancunTime:   new(uint64),
+	}
+
+	t.Run("arbitrum header is post-merge at every ArbOS version", func(t *testing.T) {
+		withLegacyZeroBaseFeeUntil(t, 0)
+		for _, version := range []uint64{params.ArbosVersion_11, params.ArbosVersion_20, params.ArbosVersion_Amsterdam} {
+			h := arbHeader(t, version, big.NewInt(1), 1_000)
+			h.Number = big.NewInt(10)
+			got := RulesForHeader(arbConfig, h)
+			want := arbConfig.Rules(h.Number, true, h.Time, version)
+			if got != want {
+				t.Fatalf("version %d: got %+v, want %+v", version, got, want)
+			}
+			if !got.IsMerge || got.ArbOSVersion != version {
+				t.Fatalf("version %d: want IsMerge with ArbOSVersion=%d, got %+v", version, version, got)
+			}
+			if got.IsCancun != (version >= params.ArbosVersion_20) || got.IsAmsterdam != (version >= params.ArbosVersion_Amsterdam) {
+				t.Fatalf("version %d: fork flags not ArbOS-gated: %+v", version, got)
+			}
+		}
+	})
+
+	t.Run("vanilla header follows difficulty", func(t *testing.T) {
+		for _, difficulty := range []int64{0, 2} {
+			h := &Header{Number: big.NewInt(10), Difficulty: big.NewInt(difficulty), Time: 1_000}
+			got := RulesForHeader(vanillaConfig, h)
+			want := vanillaConfig.Rules(h.Number, difficulty == 0, h.Time, 0)
+			if got != want {
+				t.Fatalf("difficulty %d: got %+v, want %+v", difficulty, got, want)
+			}
+			if got.IsMerge != (difficulty == 0) || got.ArbOSVersion != 0 {
+				t.Fatalf("difficulty %d: unexpected rules %+v", difficulty, got)
+			}
+		}
+	})
+
+	t.Run("legacy zero-basefee header is pre-merge unless the version is supplied", func(t *testing.T) {
+		withLegacyZeroBaseFeeUntil(t, math.MaxUint64)
+		h := arbHeader(t, params.ArbosVersion_40, big.NewInt(0), 1_000)
+		h.Number = big.NewInt(10)
+		if got := RulesForHeader(arbConfig, h); got.IsMerge || got.ArbOSVersion != 0 {
+			t.Fatalf("want pre-merge rules with ArbOSVersion=0, got %+v", got)
+		}
+		got := RulesForHeaderWithArbOSVersion(arbConfig, h, params.ArbosVersion_40)
+		if !got.IsMerge || got.ArbOSVersion != params.ArbosVersion_40 || !got.IsPrague {
+			t.Fatalf("want post-merge Prague rules at ArbOS 40, got %+v", got)
+		}
+	})
+}

@@ -329,14 +329,15 @@ func (r *RecordingDatabase) dereferenceRoot(root common.Hash) {
 	r.db.TrieDB().Dereference(root)
 }
 
-func (r *RecordingDatabase) addStateVerify(statedb *state.StateDB, expected common.Hash, blockNumber uint64) (*state.StateDB, error) {
+func (r *RecordingDatabase) addStateVerify(statedb *state.StateDB, block *types.Block) (*state.StateDB, error) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
-	result, err := statedb.Commit(blockNumber, true, false)
+	rules := types.RulesForHeader(r.bc.Config(), block.Header())
+	result, err := statedb.Commit(rules, block.NumberU64())
 	if err != nil {
 		return nil, err
 	}
-	if result != expected {
+	if expected := block.Root(); result != expected {
 		return nil, fmt.Errorf("bad root hash expected: %v got: %v", expected, result)
 	}
 	r.referenceRootLockHeld(result)
@@ -425,7 +426,7 @@ func (r *RecordingDatabase) GetOrRecreateState(ctx context.Context, header *type
 			return nil, err
 		}
 		prevHash = block.Hash()
-		state, err = r.addStateVerify(state, block.Root(), block.NumberU64())
+		state, err = r.addStateVerify(state, block)
 		if err != nil {
 			return nil, fmt.Errorf("failed committing state for block %d : %w", blockToRecreate, err)
 		}
