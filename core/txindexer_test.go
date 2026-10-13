@@ -17,8 +17,11 @@
 package core
 
 import (
+	"math"
 	"math/big"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/consensus/ethash"
@@ -26,6 +29,7 @@ import (
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/ethdb"
+	"github.com/ethereum/go-ethereum/event"
 	"github.com/ethereum/go-ethereum/params"
 )
 
@@ -444,5 +448,49 @@ func TestTxIndexerReport(t *testing.T) {
 			t.Fatalf("Unexpected remaining: %d, expected: %d", p.Remaining, c.expRemaining)
 		}
 		db.Close()
+	}
+}
+
+const txIndexTailKey = "TransactionIndexTail"
+
+type gatedTailDB struct {
+	ethdb.Database
+	reads   atomic.Int32
+	blocked chan struct{}
+	release chan struct{}
+}
+
+func (db *gatedTailDB) Get(key []byte) ([]byte, error) {
+	if string(key) == txIndexTailKey && db.reads.Add(1) == 2 {
+		close(db.blocked)
+		<-db.release
+	}
+	return db.Database.Get(key)
+}
+
+func TestTxIndexerDoesNotBlockHeadFeed(t *testing.T) {
+	db := &gatedTailDB{Database: rawdb.NewMemoryDatabase(), blocked: make(chan struct{}), release: make(chan struct{})}
+	headCh := make(chan ChainHeadEvent)
+	indexer := &txIndexer{
+		cutoff:  math.MaxUint64,
+		db:      db,
+		term:    make(chan chan struct{}),
+		closed:  make(chan struct{}),
+		headCh:  headCh,
+		headSub: new(event.Feed).Subscribe(headCh),
+	}
+	go indexer.loop(nil)
+	defer func() {
+		close(db.release)
+		indexer.close()
+	}()
+
+	head := ChainHeadEvent{Header: &types.Header{Number: big.NewInt(1)}}
+	headCh <- head
+	<-db.blocked
+	select {
+	case headCh <- head:
+	case <-time.After(5 * time.Second):
+		t.Fatal("tail refresh blocked the head channel")
 	}
 }
