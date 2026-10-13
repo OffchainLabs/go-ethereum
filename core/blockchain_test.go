@@ -4578,7 +4578,7 @@ func cutoffTestDB(t *testing.T, mem ethdb.KeyValueStore, dir string) ethdb.Datab
 		}
 		return db
 	}
-	pdb, err := pebble.New(dir, 0, 0, "", false)
+	pdb, err := pebble.New(dir, 0, 0, "", false, nil)
 	if err != nil {
 		t.Fatalf("failed to open key-value database: %v", err)
 	}
@@ -4624,7 +4624,7 @@ func testRestartDuringHeadersBeforeCutoff(t *testing.T, disk bool) {
 	cfg := cutoffConfig(cutoff)
 
 	db := cutoffTestDB(t, mem, dir)
-	chain, err := NewBlockChain(db, gspec, engine, cfg)
+	chain, err := NewBlockChain(db, nil, gspec, engine, cfg)
 	if err != nil {
 		t.Fatalf("failed to create chain: %v", err)
 	}
@@ -4644,7 +4644,7 @@ func testRestartDuringHeadersBeforeCutoff(t *testing.T, disk bool) {
 	}
 	defer db.Close()
 
-	chain, err = NewBlockChain(db, gspec, engine, cfg)
+	chain, err = NewBlockChain(db, nil, gspec, engine, cfg)
 	if err != nil {
 		t.Fatalf("failed to restart chain during header insertion before cutoff: %v", err)
 	}
@@ -4711,7 +4711,7 @@ func testRestartDuringInterruptedHeadersBeforeCutoff(t *testing.T, disk bool) {
 	cfg := cutoffConfig(cutoff)
 
 	db := cutoffTestDB(t, mem, dir)
-	chain, err := NewBlockChain(db, gspec, engine, cfg)
+	chain, err := NewBlockChain(db, nil, gspec, engine, cfg)
 	if err != nil {
 		t.Fatalf("failed to create chain: %v", err)
 	}
@@ -4752,7 +4752,7 @@ func testRestartDuringInterruptedHeadersBeforeCutoff(t *testing.T, disk bool) {
 	}
 	defer db.Close()
 
-	chain, err = NewBlockChain(db, gspec, engine, cfg)
+	chain, err = NewBlockChain(db, nil, gspec, engine, cfg)
 	if err != nil {
 		t.Fatalf("failed to restart chain after interrupted header insertion before cutoff: %v", err)
 	}
@@ -4811,7 +4811,7 @@ func TestRestartBelowCutoffWithAncientBlocks(t *testing.T) {
 
 	// Snap sync without a cutoff, writing the blocks straight into the ancient
 	// store, so that the whole chain including the head is frozen.
-	chain, err := NewBlockChain(db, gspec, engine, DefaultConfig().WithStateScheme(rawdb.PathScheme))
+	chain, err := NewBlockChain(db, nil, gspec, engine, DefaultConfig().WithStateScheme(rawdb.PathScheme))
 	if err != nil {
 		t.Fatalf("failed to create chain: %v", err)
 	}
@@ -4831,7 +4831,7 @@ func TestRestartBelowCutoffWithAncientBlocks(t *testing.T) {
 // because the database has block data below the cutoff.
 func requirePruning(t *testing.T, db ethdb.Database, gspec *Genesis, cutoff *types.Block) {
 	t.Helper()
-	chain, err := NewBlockChain(db, gspec, beacon.New(ethash.NewFaker()), cutoffConfig(cutoff))
+	chain, err := NewBlockChain(db, nil, gspec, beacon.New(ethash.NewFaker()), cutoffConfig(cutoff))
 	if err == nil {
 		chain.Stop()
 		t.Fatal("expected startup to require history pruning")
@@ -4856,7 +4856,7 @@ func TestRestartBelowCutoffWithEmptyAncients(t *testing.T) {
 	db, _ := rawdb.Open(rawdb.NewMemoryDatabase(), rawdb.OpenOptions{})
 	defer db.Close()
 
-	chain, err := NewBlockChain(db, gspec, engine, DefaultConfig().WithStateScheme(rawdb.PathScheme))
+	chain, err := NewBlockChain(db, nil, gspec, engine, DefaultConfig().WithStateScheme(rawdb.PathScheme))
 	if err != nil {
 		t.Fatalf("failed to create chain: %v", err)
 	}
@@ -4888,7 +4888,7 @@ func TestRestartWithRaisedCutoff(t *testing.T) {
 
 	// Sync with cutoff #8: headers 1-7 to the ancient store, blocks 8-15 to the
 	// key-value store.
-	chain, err := NewBlockChain(db, gspec, engine, cutoffConfig(blocks[7]))
+	chain, err := NewBlockChain(db, nil, gspec, engine, cutoffConfig(blocks[7]))
 	if err != nil {
 		t.Fatalf("failed to create chain: %v", err)
 	}
