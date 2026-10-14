@@ -1934,14 +1934,8 @@ func (api *TransactionAPI) sign(addr common.Address, tx *types.Transaction) (*ty
 
 // SubmitTransaction is a helper function that submits tx to txPool and logs a message.
 func SubmitTransaction(ctx context.Context, b Backend, tx *types.Transaction) (common.Hash, error) {
-	// If the transaction fee cap is already specified, ensure the
-	// fee of the given transaction is _reasonable_.
-	if err := checkTxFee(tx.GasPrice(), tx.Gas(), b.RPCTxFeeCap()); err != nil {
+	if err := checkSubmittable(b, tx); err != nil {
 		return common.Hash{}, err
-	}
-	if !b.UnprotectedAllowed() && !tx.Protected() {
-		// Ensure only eip155 signed transactions are submitted if EIP155Required is set.
-		return common.Hash{}, errors.New("only replay-protected (EIP-155) transactions allowed over RPC")
 	}
 	if err := b.SendTx(ctx, tx); err != nil {
 		return common.Hash{}, err
@@ -2073,6 +2067,16 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 		}
 	}
 
+	// Arbitrum: the backend may answer without waiting for the block to reach this node.
+	if backend, ok := api.b.(SyncTxBackend); ok {
+		if err := checkSubmittable(api.b, tx); err != nil {
+			return nil, err
+		}
+		if receipt, served, err := backend.SendTxSync(ctx, tx, txSyncTimeout(api.b, timeoutMs)); served {
+			return receipt, err
+		}
+	}
+
 	ch := make(chan core.ChainEvent, 128)
 	sub := api.b.SubscribeChainEvent(ch)
 	defer sub.Unsubscribe()
@@ -2082,19 +2086,7 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 		return nil, err
 	}
 
-	var (
-		maxTimeout     = api.b.RPCTxSyncMaxTimeout()
-		defaultTimeout = api.b.RPCTxSyncDefaultTimeout()
-		timeout        = defaultTimeout
-	)
-	if timeoutMs != nil && *timeoutMs > 0 {
-		req := time.Duration(*timeoutMs) * time.Millisecond
-		if req > maxTimeout {
-			timeout = maxTimeout
-		} else {
-			timeout = req
-		}
-	}
+	timeout := txSyncTimeout(api.b, timeoutMs)
 	receiptCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
