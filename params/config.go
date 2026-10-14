@@ -879,7 +879,7 @@ func (c *ChainConfig) IsBPO5(num *big.Int, time uint64) bool {
 // consensus-layer hooks or state-gas schedule. The EIPs below stay disabled on
 // Arbitrum and are exposed through dedicated IsEIPxxxx methods and Rules
 // fields: EIP-2780, EIP-7843, EIP-7928, EIP-7976, EIP-7981, EIP-8037,
-// EIP-8038. EIP-8282 is skipped with an IsArbitrum check at its call site.
+// EIP-8038, EIP-8282.
 func (c *ChainConfig) IsAmsterdam(num *big.Int, time uint64, currentArbosVersion uint64) bool {
 	if c.IsArbitrum() {
 		return currentArbosVersion >= ArbosVersion_Amsterdam
@@ -914,6 +914,12 @@ func (c *ChainConfig) IsEIP7928(num *big.Int, time uint64, currentArbosVersion u
 // IsEIP8037 returns whether the two-dimensional state-gas metering of
 // EIP-8037 is active.
 func (c *ChainConfig) IsEIP8037(num *big.Int, time uint64, currentArbosVersion uint64) bool {
+	return c.amsterdamEIP(num, time, currentArbosVersion)
+}
+
+// IsEIP8282 returns whether the builder deposit and exit requests of
+// EIP-8282 are active.
+func (c *ChainConfig) IsEIP8282(num *big.Int, time uint64, currentArbosVersion uint64) bool {
 	return c.amsterdamEIP(num, time, currentArbosVersion)
 }
 
@@ -1495,15 +1501,16 @@ type Rules struct {
 
 	// Arbitrum: Amsterdam EIPs that Arbitrum chains do not adopt.
 	//
-	// IsEIP7843 and IsEIP7928 are permanent exclusions: Arbitrum has no beacon
-	// slot and does not build block-level access lists. The others are gas
-	// schedule changes that Arbitrum chains may adopt later.
+	// IsEIP7843, IsEIP7928 and IsEIP8282 are permanent exclusions: Arbitrum
+	// has no beacon slot, does not build block-level access lists and has no
+	// builder requests. The others are gas schedule changes that Arbitrum
+	// chains may adopt later.
 	//
 	// IsEIP8037 and IsEIP8038 are always equal: EIP-8038 lowers the legacy
 	// state-growth surcharges because EIP-8037 prices growth as state gas, so
 	// neither is meaningful alone.
 	IsEIP2780, IsEIP7843, IsEIP7928, IsEIP7976 bool
-	IsEIP7981, IsEIP8037, IsEIP8038            bool
+	IsEIP7981, IsEIP8037, IsEIP8038, IsEIP8282 bool
 
 	// Arbitrum: per-chain code-size limits, derived from
 	// ArbitrumChainParams.MaxCodeSize/MaxInitCodeSize when set, or from the
@@ -1568,6 +1575,7 @@ func (c *ChainConfig) Rules(num *big.Int, isMerge bool, timestamp uint64, curren
 		IsEIP7981:        amsterdamEIP,
 		IsEIP8037:        amsterdamEIP,
 		IsEIP8038:        amsterdamEIP,
+		IsEIP8282:        amsterdamEIP,
 		MaxCodeSize:      maxCodeSize,
 		MaxInitCodeSize:  maxInitCodeSize,
 	}

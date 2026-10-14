@@ -43,7 +43,7 @@ func newArbitrumAmsterdamTestEVM(t *testing.T, arbosVersion uint64) (*EVM, *stat
 		t.Fatalf("unexpected Amsterdam rule at ArbOS %d: got %v, want %v", arbosVersion, evm.chainRules.IsAmsterdam, wantAmsterdam)
 	}
 	rules := evm.chainRules
-	if rules.IsEIP2780 || rules.IsEIP7843 || rules.IsEIP7928 || rules.IsEIP7976 || rules.IsEIP7981 || rules.IsEIP8037 || rules.IsEIP8038 {
+	if rules.IsEIP2780 || rules.IsEIP7843 || rules.IsEIP7928 || rules.IsEIP7976 || rules.IsEIP7981 || rules.IsEIP8037 || rules.IsEIP8038 || rules.IsEIP8282 {
 		t.Fatalf("Amsterdam EIPs that Arbitrum does not adopt are enabled at ArbOS %d: %+v", arbosVersion, rules)
 	}
 	wantTable := &osakaInstructionSet
