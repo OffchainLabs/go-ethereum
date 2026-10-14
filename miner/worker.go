@@ -465,12 +465,12 @@ func (miner *Miner) commitTransactions(ctx context.Context, env *environment, pl
 	var (
 		arbosVersion = types.DeserializeHeaderExtraInformation(env.header).ArbOSFormatVersion
 		isCancun     = miner.chainConfig.IsCancun(env.header.Number, env.header.Time, arbosVersion)
-		isAmsterdam  = miner.chainConfig.IsAmsterdam(env.header.Number, env.header.Time, arbosVersion)
+		isAmsterdam  = miner.chainConfig.IsEIP8037(env.header.Number, env.header.Time, arbosVersion)
 	)
 	// The smallest gas limit a transaction may carry, EIP-2780 lowers
 	// the intrinsic floor after Amsterdam.
 	minTxGas := params.TxGas
-	if isAmsterdam {
+	if miner.chainConfig.IsEIP2780(env.header.Number, env.header.Time, arbosVersion) {
 		minTxGas = params.TxBaseCost2780
 	}
 	for {

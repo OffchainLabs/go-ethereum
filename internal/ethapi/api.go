@@ -820,7 +820,7 @@ func doCall(ctx context.Context, b Backend, args TransactionArgs, state *state.S
 
 func applyMessage(ctx context.Context, b Backend, args TransactionArgs, state *state.StateDB, header *types.Header, timeout time.Duration, gp *core.GasPool, blockContext *vm.BlockContext, vmConfig *vm.Config, precompiles vm.PrecompiledContracts, runCtx *core.MessageRunContext) (*core.ExecutionResult, error) {
 	// Get a new instance of the EVM.
-	amsterdam := b.ChainConfig().IsAmsterdam(header.Number, header.Time, types.DeserializeHeaderExtraInformation(header).ArbOSFormatVersion)
+	amsterdam := b.ChainConfig().IsEIP8037(header.Number, header.Time, types.DeserializeHeaderExtraInformation(header).ArbOSFormatVersion)
 	available := gp.Available(amsterdam)
 	if err := args.CallDefaults(available, blockContext.BaseFee, b.ChainConfig().ChainID); err != nil {
 		return nil, err

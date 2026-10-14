@@ -708,7 +708,7 @@ func (st *stateTransition) buyGas() error {
 func (st *stateTransition) initRuntimeGasBudget(rules params.Rules, intrinsicGas uint64) {
 	evmGas := st.msg.GasLimit - intrinsicGas
 	gasLeft := evmGas
-	if rules.IsAmsterdam {
+	if rules.IsEIP8037 {
 		gasLeft = min(params.MaxTxGasRenamedForNitroMerges-intrinsicGas, evmGas)
 	}
 	st.gasRemaining = vm.NewGasBudget(gasLeft, evmGas-gasLeft)
@@ -766,7 +766,7 @@ func (st *stateTransition) preCheck(rules params.Rules) error {
 	}
 	if !msg.SkipTransactionChecks {
 		// Verify tx gas limit does not exceed the EIP-8037 total cap, or the EIP-7825 cap before it.
-		if rules.IsAmsterdam && msg.GasLimit > params.MaxTxTotalGas {
+		if rules.IsEIP8037 && msg.GasLimit > params.MaxTxTotalGas {
 			return fmt.Errorf("%w (cap: %d, tx: %d)", ErrGasLimitTooHigh, params.MaxTxTotalGas, msg.GasLimit)
 		}
 		if !st.evm.ChainConfig().IsArbitrum() && !rules.IsAmsterdam && rules.IsOsaka && msg.GasLimit > params.MaxTxGasRenamedForNitroMerges {
@@ -859,7 +859,7 @@ func (st *stateTransition) preCheck(rules params.Rules) error {
 	}
 	// Reserve the gas budget in the block gas pool
 	var err error
-	if rules.IsAmsterdam {
+	if rules.IsEIP8037 {
 		err = st.gp.CheckGasAmsterdam(min(st.msg.GasLimit, params.MaxTxGasRenamedForNitroMerges), st.msg.GasLimit)
 	} else {
 		err = st.gp.CheckGasLegacy(st.msg.GasLimit)
@@ -951,7 +951,7 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 	// In Amsterdam, the transaction gas limit is allowed to exceed
 	// params.MaxTxGas, but the intrinsic cost and calldata floor
 	// cost is still capped by it.
-	if rules.IsAmsterdam && max(intrinsicGas, floorDataGas) > params.MaxTxGasRenamedForNitroMerges {
+	if rules.IsEIP8037 && max(intrinsicGas, floorDataGas) > params.MaxTxGasRenamedForNitroMerges {
 		return nil, fmt.Errorf("%w: intrinsic cost %v, floor: %v", ErrFloorDataGas, intrinsicGas, floorDataGas)
 	}
 
@@ -1081,7 +1081,7 @@ func (st *stateTransition) executeCreate(rules params.Rules, value *uint256.Int)
 	msg := st.msg
 
 	var chargedCreation bool
-	if rules.IsAmsterdam {
+	if rules.IsEIP8037 {
 		addr := crypto.CreateAddress(msg.From, st.state.GetNonce(msg.From))
 		if st.state.Empty(addr) {
 			if !st.chargeRuntimeGas(vm.GasCosts{StateGas: params.AccountCreationSize * st.evm.Context.CostPerStateByte}) {
@@ -1106,7 +1106,7 @@ func (st *stateTransition) executeCreate(rules params.Rules, value *uint256.Int)
 
 	// If the contract creation failed (e.g. the initcode reverted or halted),
 	// refill the account-creation state gas charged at runtime.
-	if rules.IsAmsterdam && chargedCreation && vmerr != nil {
+	if rules.IsEIP8037 && chargedCreation && vmerr != nil {
 		prior = st.gasRemaining
 		st.gasRemaining.RefundState(params.AccountCreationSize * st.evm.Context.CostPerStateByte)
 		st.traceBudgetChange(prior, tracing.GasChangeRefundAccountCreation)
@@ -1116,7 +1116,7 @@ func (st *stateTransition) executeCreate(rules params.Rules, value *uint256.Int)
 	// its gas left, but the refill above repays the execution gas the charge
 	// originally borrowed, and on a halt that repayment must be burned as
 	// well. The state dimension is left untouched.
-	if rules.IsAmsterdam && vmerr != nil && vmerr != vm.ErrExecutionReverted {
+	if rules.IsEIP8037 && vmerr != nil && vmerr != vm.ErrExecutionReverted {
 		prior = st.gasRemaining
 		st.gasRemaining.DrainExecution()
 		st.traceBudgetChange(prior, tracing.GasChangeCallFailedExecution)
@@ -1166,7 +1166,7 @@ func (st *stateTransition) executeCall(rules params.Rules, value *uint256.Int) (
 
 	// If the call frame reverts or halts exceptionally, the charged state-gas
 	// is refilled back to the state reservoir in Amsterdam.
-	if rules.IsAmsterdam && vmerr != nil && !value.IsZero() && st.evm.StateDB.Empty(st.to()) {
+	if rules.IsEIP8037 && vmerr != nil && !value.IsZero() && st.evm.StateDB.Empty(st.to()) {
 		prior = st.gasRemaining
 		st.gasRemaining.RefundState(params.AccountCreationSize * st.evm.Context.CostPerStateByte)
 		st.traceBudgetChange(prior, tracing.GasChangeRefundAccountCreation)
@@ -1176,7 +1176,7 @@ func (st *stateTransition) executeCall(rules params.Rules, value *uint256.Int) (
 	// its gas left, but the refill above repays the execution gas the charge
 	// originally borrowed, and on a halt that repayment must be burned as
 	// well.
-	if rules.IsAmsterdam && vmerr != nil && vmerr != vm.ErrExecutionReverted {
+	if rules.IsEIP8037 && vmerr != nil && vmerr != vm.ErrExecutionReverted {
 		prior = st.gasRemaining
 		st.gasRemaining.DrainExecution()
 		st.traceBudgetChange(prior, tracing.GasChangeCallFailedExecution)
@@ -1341,7 +1341,7 @@ func (st *stateTransition) settleGas(rules params.Rules, floorDataGas uint64) (g
 	}
 
 	// Settle down the final gas consumption in the block-level pool
-	if rules.IsAmsterdam {
+	if rules.IsEIP8037 {
 		if err = st.gp.ChargeGasAmsterdam(txExecutionGas, txStateGas, gasUsed); err != nil {
 			return 0, 0, 0, 0, 0, err
 		}
