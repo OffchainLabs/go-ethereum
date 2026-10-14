@@ -96,7 +96,7 @@ func IntrinsicGas(data []byte, accessList types.AccessList, authList []types.Set
 
 	// Set the starting gas for the raw transaction
 	var gas uint64
-	if rules.IsAmsterdam {
+	if rules.IsEIP2780 {
 		gas = intrinsicBaseGasEIP2780(from, to, value)
 	} else if isContractCreation && rules.IsHomestead {
 		gas = params.TxGasContractCreation
@@ -105,7 +105,7 @@ func IntrinsicGas(data []byte, accessList types.AccessList, authList []types.Set
 	}
 	// Add gas for authorizations
 	if authList != nil {
-		if rules.IsAmsterdam {
+		if rules.IsEIP2780 {
 			gas += uint64(len(authList)) * params.ExecutionPerAuthBaseCost
 		} else {
 			gas += uint64(len(authList)) * params.CallNewAccountGas
@@ -149,7 +149,7 @@ func IntrinsicGas(data []byte, accessList types.AccessList, authList []types.Set
 		// Amsterdam re-prices the per-entry access-list cost
 		addressCost := params.TxAccessListAddressGas
 		storageKeyCost := params.TxAccessListStorageKeyGas
-		if rules.IsAmsterdam {
+		if rules.IsEIP8038 {
 			addressCost = params.TxAccessListAddressGasAmsterdam
 			storageKeyCost = params.TxAccessListStorageKeyGasAmsterdam
 		}
@@ -163,7 +163,7 @@ func IntrinsicGas(data []byte, accessList types.AccessList, authList []types.Set
 		gas += storageKeys * storageKeyCost
 
 		// EIP-7981: access list data is charged in addition to the base charge.
-		if rules.IsAmsterdam {
+		if rules.IsEIP7981 {
 			const (
 				addressCost    = common.AddressLength * params.TxCostFloorPerToken7976 * params.TxTokenPerNonZeroByte
 				storageKeyCost = common.HashLength * params.TxCostFloorPerToken7976 * params.TxTokenPerNonZeroByte
@@ -221,7 +221,7 @@ func FloorDataGas(rules params.Rules, from common.Address, to *common.Address, v
 		tokens    uint64
 		tokenCost uint64
 	)
-	if rules.IsAmsterdam {
+	if rules.IsEIP7976 {
 		// EIP-7976 changes how calldata is priced.
 		// From 10/40 to 64/64 for zero/non-zero bytes.
 		tokenCost = params.TxCostFloorPerToken7976
@@ -232,19 +232,21 @@ func FloorDataGas(rules params.Rules, from common.Address, to *common.Address, v
 		tokens = dataLen * params.TxTokenPerNonZeroByte
 
 		// EIP-7981 adds additional tokens for every entry in the accesslist
-		const addressTokenCost = uint64(common.AddressLength) * params.TxTokenPerNonZeroByte
-		addresses := uint64(len(accessList))
-		if (math.MaxUint64-tokens)/addressTokenCost < addresses {
-			return 0, ErrGasUintOverflow
-		}
-		tokens += addresses * addressTokenCost
+		if rules.IsEIP7981 {
+			const addressTokenCost = uint64(common.AddressLength) * params.TxTokenPerNonZeroByte
+			addresses := uint64(len(accessList))
+			if (math.MaxUint64-tokens)/addressTokenCost < addresses {
+				return 0, ErrGasUintOverflow
+			}
+			tokens += addresses * addressTokenCost
 
-		const storageKeyTokenCost = uint64(common.HashLength) * params.TxTokenPerNonZeroByte
-		storageKeys := uint64(accessList.StorageKeys())
-		if (math.MaxUint64-tokens)/storageKeyTokenCost < storageKeys {
-			return 0, ErrGasUintOverflow
+			const storageKeyTokenCost = uint64(common.HashLength) * params.TxTokenPerNonZeroByte
+			storageKeys := uint64(accessList.StorageKeys())
+			if (math.MaxUint64-tokens)/storageKeyTokenCost < storageKeys {
+				return 0, ErrGasUintOverflow
+			}
+			tokens += storageKeys * storageKeyTokenCost
 		}
-		tokens += storageKeys * storageKeyTokenCost
 	} else {
 		var (
 			z  = uint64(bytes.Count(data, []byte{0}))
@@ -266,7 +268,7 @@ func FloorDataGas(rules params.Rules, from common.Address, to *common.Address, v
 	// base is the per-resource decomposition (the same one used by the intrinsic
 	// gas), so the floor never undercuts the transaction's own base.
 	floorBase := params.TxGas
-	if rules.IsAmsterdam {
+	if rules.IsEIP2780 {
 		floorBase = intrinsicBaseGasEIP2780(from, to, value)
 	}
 	// Check for overflow
@@ -1132,7 +1134,7 @@ func (st *stateTransition) executeCall(rules params.Rules, value *uint256.Int) (
 	// Increment the nonce for the next transaction.
 	st.state.SetNonce(msg.From, st.state.GetNonce(msg.From)+1, tracing.NonceChangeEoACall)
 
-	if rules.IsAmsterdam {
+	if rules.IsEIP2780 {
 		snapshot := st.state.Snapshot()
 		if !st.applyAuthorizations(rules, st.msg.SetCodeAuthorizations) {
 			st.state.RevertToSnapshot(snapshot)
@@ -1415,7 +1417,7 @@ func (st *stateTransition) applyAuthorization(rules params.Rules, auth *types.Se
 	}
 	oldDelegation, curDelegated := types.ParseDelegation(st.state.GetCode(authority))
 
-	if !rules.IsAmsterdam {
+	if !rules.IsEIP2780 {
 		if st.state.Exist(authority) {
 			st.state.AddRefund(params.CallNewAccountGas - params.TxAuthTupleGas)
 		}
