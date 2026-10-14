@@ -159,6 +159,9 @@ func TestRulesForHeader(t *testing.T) {
 			if got.IsCancun != (version >= params.ArbosVersion_20) || got.IsAmsterdam != (version >= params.ArbosVersion_Amsterdam) {
 				t.Fatalf("version %d: fork flags not ArbOS-gated: %+v", version, got)
 			}
+			if got.IsEIP2780 || got.IsEIP7843 || got.IsEIP7928 || got.IsEIP7976 || got.IsEIP7981 || got.IsEIP8037 || got.IsEIP8038 || got.IsEIP8282 {
+				t.Fatalf("version %d: Amsterdam EIPs Arbitrum does not adopt are enabled: %+v", version, got)
+			}
 		}
 	})
 
