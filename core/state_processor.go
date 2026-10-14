@@ -172,7 +172,7 @@ func PreExecution(ctx context.Context, beaconRoot *common.Hash, parent *types.He
 	defer spanEnd(nil)
 
 	var blockAccessList *bal.ConstructionBlockAccessList
-	if config.IsAmsterdam(number, time, evm.Context.ArbOSVersion) {
+	if config.IsEIP7928(number, time, evm.Context.ArbOSVersion) {
 		blockAccessList = bal.NewConstructionBlockAccessList()
 	}
 	// EIP-4788
@@ -194,7 +194,7 @@ func PostExecution(ctx context.Context, config *params.ChainConfig, number *big.
 	_, _, spanEnd := telemetry.StartSpan(ctx, "core.postExecution")
 	defer spanEnd(&err)
 
-	if config.IsAmsterdam(number, time, evm.Context.ArbOSVersion) {
+	if config.IsEIP7928(number, time, evm.Context.ArbOSVersion) {
 		blockAccessList = bal.NewConstructionBlockAccessList()
 	}
 	rules := config.Rules(number, true, time, evm.Context.ArbOSVersion) // IsMerge is always true
@@ -249,7 +249,7 @@ func ProcessWithdrawals(withdrawals types.Withdrawals, evm *vm.EVM, blockAccessI
 		}
 	}
 	accessList := evm.StateDB.Finalise(rules)
-	if rules.IsAmsterdam {
+	if rules.IsEIP7928 {
 		blockAccessList.Merge(accessList)
 	}
 }
@@ -418,7 +418,7 @@ func ProcessBeaconBlockRoot(beaconRoot common.Hash, evm *vm.EVM, blockAccessList
 		evm.StateDB.AccessEvents().Merge(evm.AccessEvents)
 	}
 	accessList := evm.StateDB.Finalise(evm.GetRules())
-	if evm.GetRules().IsAmsterdam {
+	if evm.GetRules().IsEIP7928 {
 		blockAccessList.Merge(accessList)
 	}
 }
@@ -453,7 +453,7 @@ func ProcessParentBlockHash(prevHash common.Hash, evm *vm.EVM, blockAccessList *
 		evm.StateDB.AccessEvents().Merge(evm.AccessEvents)
 	}
 	accessList := evm.StateDB.Finalise(evm.GetRules())
-	if evm.GetRules().IsAmsterdam {
+	if evm.GetRules().IsEIP7928 {
 		blockAccessList.Merge(accessList)
 	}
 }
@@ -513,7 +513,7 @@ func processRequestsSystemCall(requests *[][]byte, rules params.Rules, evm *vm.E
 	if err != nil {
 		return fmt.Errorf("system call failed to execute: %v", err)
 	}
-	if rules.IsAmsterdam {
+	if rules.IsEIP7928 {
 		blockAccessList.Merge(bal)
 	}
 	if len(ret) == 0 {
@@ -563,7 +563,7 @@ func AssembleBlock(chain consensus.ChainHeaderReader, header *types.Header, stat
 	rules := types.RulesForHeader(chain.Config(), header)
 	header.Root = state.IntermediateRoot(rules)
 
-	if !rules.IsAmsterdam {
+	if !rules.IsEIP7928 {
 		return types.NewBlock(header, body, receipts, trie.NewStackTrie(nil))
 	}
 	// Assign the BlockAccessListHash if Amsterdam has been enabled
