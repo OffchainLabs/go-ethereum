@@ -1501,7 +1501,7 @@ type Rules struct {
 	//
 	// IsEIP8037 and IsEIP8038 are always equal: EIP-8038 lowers the legacy
 	// state-growth surcharges because EIP-8037 prices growth as state gas, so
-	// neither is meaningful alone. The jump table is selected on IsEIP8037.
+	// neither is meaningful alone.
 	IsEIP2780, IsEIP7843, IsEIP7928, IsEIP7976 bool
 	IsEIP7981, IsEIP8037, IsEIP8038            bool
 

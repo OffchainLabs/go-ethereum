@@ -69,6 +69,9 @@ var (
 	osakaInstructionSet            = newOsakaInstructionSet()
 	amsterdamInstructionSet        = newAmsterdamInstructionSet()
 	bogotaInstructionSet           = newBogotaInstructionSet()
+
+	// Arbitrum
+	arbitrumAmsterdamInstructionSet = newArbitrumAmsterdamInstructionSet()
 )
 
 // JumpTable contains the EVM opcodes supported at a given fork.
@@ -104,10 +107,18 @@ func newVerkleInstructionSet() JumpTable {
 }
 
 func newAmsterdamInstructionSet() JumpTable {
-	instructionSet := newOsakaInstructionSet()
+	instructionSet := newArbitrumAmsterdamInstructionSet()
 	enable7843(&instructionSet)        // EIP-7843 (SLOTNUM opcode)
-	enable8024(&instructionSet)        // EIP-8024 (Backward compatible SWAPN, DUPN, EXCHANGE)
 	enable8037And8038(&instructionSet) // EIP-8037 (state-gas metering) + EIP-8038 (state-access repricing)
+	return validate(instructionSet)
+}
+
+// newArbitrumAmsterdamInstructionSet is Amsterdam as adopted by Arbitrum
+// chains: Osaka plus EIP-8024. EIP-7843, EIP-8037 and EIP-8038 are not
+// enabled on Arbitrum (see params.Rules).
+func newArbitrumAmsterdamInstructionSet() JumpTable {
+	instructionSet := newOsakaInstructionSet()
+	enable8024(&instructionSet) // EIP-8024 (Backward compatible SWAPN, DUPN, EXCHANGE)
 	return validate(instructionSet)
 }
 

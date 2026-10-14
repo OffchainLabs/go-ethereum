@@ -164,8 +164,10 @@ func NewEVM(blockCtx BlockContext, statedb StateDB, chainConfig *params.ChainCon
 	switch {
 	case evm.chainRules.IsBogota:
 		evm.table = &bogotaInstructionSet
-	case evm.chainRules.IsAmsterdam:
+	case evm.chainRules.IsAmsterdam && !evm.chainRules.IsArbitrum:
 		evm.table = &amsterdamInstructionSet
+	case evm.chainRules.IsAmsterdam:
+		evm.table = &arbitrumAmsterdamInstructionSet
 	case evm.chainRules.IsOsaka:
 		evm.table = &osakaInstructionSet
 	case evm.chainRules.IsUBT:
