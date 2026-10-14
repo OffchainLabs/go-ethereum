@@ -820,25 +820,27 @@ func doCall(ctx context.Context, b Backend, args TransactionArgs, state *state.S
 
 func applyMessage(ctx context.Context, b Backend, args TransactionArgs, state *state.StateDB, header *types.Header, timeout time.Duration, gp *core.GasPool, blockContext *vm.BlockContext, vmConfig *vm.Config, precompiles vm.PrecompiledContracts, runCtx *core.MessageRunContext) (*core.ExecutionResult, error) {
 	// Get a new instance of the EVM.
-	if err := args.CallDefaults(gp.Gas(), blockContext.BaseFee, b.ChainConfig().ChainID); err != nil {
+	amsterdam := b.ChainConfig().IsAmsterdam(header.Number, header.Time, types.DeserializeHeaderExtraInformation(header).ArbOSFormatVersion)
+	available := gp.Available(amsterdam)
+	if err := args.CallDefaults(available, blockContext.BaseFee, b.ChainConfig().ChainID); err != nil {
 		return nil, err
 	}
-	msg := args.ToMessage(blockContext.BaseFee, gp.Gas(), header, state, runCtx, true)
+	msg := args.ToMessage(blockContext.BaseFee, gp.Available(amsterdam), header, state, runCtx, true)
 
 	// Arbitrum: raise the gas cap to ignore L1 costs so that it's compute-only
-	if gp.Gas() > 0 {
+	if gp.Available(amsterdam) > 0 {
 		postingGas, err := core.RPCPostingGasHook(msg, header, state)
 		if err != nil {
 			return nil, err
 		}
-		if gp.Gas() < gomath.MaxUint64-postingGas {
+		if gp.Available(amsterdam) < gomath.MaxUint64-postingGas {
 			_ = gp.ChargeGasLegacy(postingGas, 0) // error can be ignored as we are checking for overflow already
 		} else {
-			log.Debug("gas pool overflow", "gpGas", gp.Gas(), "baseFee", header.BaseFee, "postingGas", postingGas, "msgDataLen", len(msg.Data))
+			log.Debug("gas pool overflow", "gpGas", gp.Available(amsterdam), "baseFee", header.BaseFee, "postingGas", postingGas, "msgDataLen", len(msg.Data))
 			gp = core.NewGasPool(gomath.MaxUint64)
 		}
 	}
-	if msg.GasLimit > gp.Gas() {
+	if msg.GasLimit > gp.Available(amsterdam) {
 		gp = core.NewGasPool(msg.GasLimit)
 	}
 	// Arbitrum: support NodeInterface.sol by swapping out the message if needed

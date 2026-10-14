@@ -575,9 +575,9 @@ func StateAndHeaderFromHeader(ctx context.Context, chainDb ethdb.Database, bc *c
 	// - intermediate state recreation and trie node referencing doesn't apply to pathdb
 	// - HistoricState is supported only by pathdb
 	if bc.TrieDB().Scheme() == rawdb.PathScheme {
-		statedb, err := bc.StateAt(header)
+		statedb, err := bc.StateAt(header.Root, header.Number, header.Time)
 		if err != nil {
-			statedb, err = bc.HistoricState(header)
+			statedb, err = bc.HistoricState(header.Root, header.Number, header.Time)
 			if err != nil {
 				return nil, nil, err
 			}

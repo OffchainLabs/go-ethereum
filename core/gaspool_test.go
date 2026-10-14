@@ -20,6 +20,8 @@ import (
 	"errors"
 	"math"
 	"testing"
+
+	"github.com/ethereum/go-ethereum/params"
 )
 
 // TestGasPoolReportUnreservedGasCounts checks that reported-but-unreserved gas
@@ -37,8 +39,8 @@ func TestGasPoolReportUnreservedGasCounts(t *testing.T) {
 		t.Errorf("CumulativeUsed() = %d, want 50000", got)
 	}
 	// The gas is reported, not reserved, so it stays available.
-	if got := gp.Gas(); got != 1_000_000 {
-		t.Errorf("Gas() = %d, want the pool to be undepleted (1000000)", got)
+	if got := gp.Available(false); got != 1_000_000 {
+		t.Errorf("Available(false) = %d, want the pool to be undepleted (1000000)", got)
 	}
 }
 
@@ -54,8 +56,8 @@ func TestGasPoolReportUnreservedGasOversizedPool(t *testing.T) {
 	if got := gp.Used(); got != oversized {
 		t.Errorf("Used() = %d, want %d", got, oversized)
 	}
-	if got := gp.Gas(); got != 1<<50 {
-		t.Errorf("Gas() = %d, want the pool to be undepleted", got)
+	if got := gp.Available(false); got != 1<<50 {
+		t.Errorf("Available(false) = %d, want the pool to be undepleted", got)
 	}
 }
 
@@ -98,7 +100,58 @@ func TestGasPoolSnapshotRestoresUnreservedUsed(t *testing.T) {
 	if got := gp.CumulativeUsed(); got != 7_000 {
 		t.Errorf("CumulativeUsed() after rollback = %d, want 7000", got)
 	}
-	if got := gp.Gas(); got != 1_000_000 {
-		t.Errorf("Gas() after rollback = %d, want 1000000", got)
+	if got := gp.Available(false); got != 1_000_000 {
+		t.Errorf("Available(false) after rollback = %d, want 1000000", got)
+	}
+}
+
+func TestGasPoolAvailable(t *testing.T) {
+	// Before Amsterdam the plain remainder is all that counts.
+	gp := NewGasPool(60_000_000)
+	if err := gp.CheckGasLegacy(40_000_000); err != nil {
+		t.Fatal(err)
+	}
+	if err := gp.ChargeGasLegacy(10_000_000, 30_000_000); err != nil {
+		t.Fatal(err)
+	}
+	if have, want := gp.Available(false), uint64(30_000_000); have != want {
+		t.Fatalf("legacy: have %d, want %d", have, want)
+	}
+	// After Amsterdam a transaction reserves min(limit, MaxTxGas) execution
+	// and its full limit state gas. With 28M execution left, more than a cap,
+	// any limit fits the execution dimension, so only the 55M of state left
+	// bounds the limit.
+	gp = NewGasPool(60_000_000)
+	if err := gp.ChargeGasAmsterdam(32_000_000, 5_000_000, 32_000_000); err != nil {
+		t.Fatal(err)
+	}
+	if have, want := gp.Available(true), uint64(55_000_000); have != want {
+		t.Fatalf("amsterdam, execution unbound: have %d, want %d", have, want)
+	}
+	// With less than a cap of execution gas left, both dimensions bind.
+	gp = NewGasPool(60_000_000)
+	if err := gp.ChargeGasAmsterdam(50_000_000, 20_000_000, 50_000_000); err != nil {
+		t.Fatal(err)
+	}
+	if have, want := gp.Available(true), uint64(10_000_000); have != want {
+		t.Fatalf("amsterdam, execution bound: have %d, want %d", have, want)
+	}
+	gp = NewGasPool(60_000_000)
+	if err := gp.ChargeGasAmsterdam(50_000_000, 55_000_000, 55_000_000); err != nil {
+		t.Fatal(err)
+	}
+	if have, want := gp.Available(true), uint64(5_000_000); have != want {
+		t.Fatalf("amsterdam, state bound: have %d, want %d", have, want)
+	}
+	// Available agrees with the reservation check on either side of the cap.
+	gp = NewGasPool(60_000_000)
+	if err := gp.ChargeGasAmsterdam(32_000_000, 0, 32_000_000); err != nil {
+		t.Fatal(err)
+	}
+	for _, gas := range []uint64{params.MaxTxGasRenamedForNitroMerges - 1, params.MaxTxGasRenamedForNitroMerges, 30_000_000, 60_000_000, 60_000_001} {
+		fits := gp.CheckGasAmsterdam(min(gas, params.MaxTxGasRenamedForNitroMerges), gas) == nil
+		if have := gas <= gp.Available(true); have != fits {
+			t.Fatalf("gas %d: available says %v, check says %v", gas, have, fits)
+		}
 	}
 }
