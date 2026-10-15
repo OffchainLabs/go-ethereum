@@ -1551,6 +1551,11 @@ func (api *BlockChainAPI) Config(ctx context.Context) (*configResponse, error) {
 		current      = c.LatestFork(t, arbOSVersion)
 		last         = c.LatestFork(^uint64(0), ^uint64(0))
 	)
+	// Arbitrum: forks are gated on the ArbOS version, which ArbOwner schedules
+	// outside the chain config, so no future fork is ever configured here.
+	if c.IsArbitrum() {
+		last = current
+	}
 	// The next scheduled fork is not necessarily the next fork enum value:
 	// optional forks (e.g. BPOs) may be left unconfigured, so skip past them
 	// until the first fork with a configured activation time.
