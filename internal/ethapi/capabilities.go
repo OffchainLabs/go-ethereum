@@ -67,6 +67,10 @@ type HistoryRetention struct {
 	// Arbitrum: TxIndexDisabled reports whether the transaction lookup
 	// index has been turned off entirely.
 	TxIndexDisabled bool
+
+	// Arbitrum: InMemoryStateWindow is the number of recent blocks whose
+	// state is held in memory. Zero means corestate.DefaultTriesInMemory.
+	InMemoryStateWindow uint64
 }
 
 // Capabilities reports which historical data the node can serve. It is
@@ -181,6 +185,11 @@ func buildCapabilities(headNum uint64, headHash common.Hash, cutoff uint64, ret 
 	tx := resource(ret.TxIndexDisabled, ret.TxIndexHistory, cutoff)
 	logs := resource(ret.LogIndexDisabled, ret.LogIndexHistory, cutoff)
 
+	inMemoryWindow := ret.InMemoryStateWindow
+	if inMemoryWindow == 0 {
+		inMemoryWindow = corestate.DefaultTriesInMemory
+	}
+
 	// State availability is determined primarily by gcmode:
 	//
 	//   - full mode:    only the in-memory state window is reachable,
@@ -190,7 +199,7 @@ func buildCapabilities(headNum uint64, headHash common.Hash, cutoff uint64, ret 
 	var state CapabilityResource
 	switch {
 	case !ret.StateArchive:
-		state = resource(false, corestate.DefaultTriesInMemory, 0)
+		state = resource(false, inMemoryWindow, 0)
 	case ret.StateScheme == rawdb.HashScheme:
 		state = resource(false, 0, 0)
 	default:
@@ -204,7 +213,7 @@ func buildCapabilities(headNum uint64, headHash common.Hash, cutoff uint64, ret 
 	if ret.StateArchive && ret.StateScheme == rawdb.PathScheme {
 		switch {
 		case ret.TrienodeHistory < 0:
-			stateproofs = resource(false, corestate.DefaultTriesInMemory, 0)
+			stateproofs = resource(false, inMemoryWindow, 0)
 		case ret.TrienodeHistory == 0:
 			stateproofs = resource(false, 0, 0)
 		default:

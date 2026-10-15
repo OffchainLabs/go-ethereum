@@ -252,6 +252,43 @@ func TestBuildCapabilities(t *testing.T) {
 			},
 		},
 		{
+			name:    "full mode honors a configured in-memory state window",
+			headNum: 5_000_000,
+			cutoff:  0,
+			ret: HistoryRetention{
+				StateScheme:         rawdb.HashScheme,
+				InMemoryStateWindow: 1_000,
+			},
+			expected: map[string]CapabilityResource{
+				"state": {
+					OldestBlock:    hexUintPtr(5_000_000 - 1_000 + 1),
+					DeleteStrategy: windowStrategy(1_000),
+				},
+				"stateproofs": {
+					OldestBlock:    hexUintPtr(5_000_000 - 1_000 + 1),
+					DeleteStrategy: windowStrategy(1_000),
+				},
+			},
+		},
+		{
+			name:    "path archive without trienode history honors a configured in-memory state window",
+			headNum: 5_000_000,
+			cutoff:  0,
+			ret: HistoryRetention{
+				StateArchive:        true,
+				StateScheme:         rawdb.PathScheme,
+				StateHistory:        90_000,
+				TrienodeHistory:     -1,
+				InMemoryStateWindow: 1_000,
+			},
+			expected: map[string]CapabilityResource{
+				"stateproofs": {
+					OldestBlock:    hexUintPtr(5_000_000 - 1_000 + 1),
+					DeleteStrategy: windowStrategy(1_000),
+				},
+			},
+		},
+		{
 			name:    "tx index disabled",
 			headNum: 5_000_000,
 			cutoff:  0,

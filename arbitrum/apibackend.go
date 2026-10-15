@@ -704,16 +704,25 @@ func (a *APIBackend) HistoryRetention() ethapi.HistoryRetention {
 	if a.fallbackClient == nil {
 		oldestStateBlock = a.ChainConfig().ArbitrumChainParams.GenesisBlockNum
 	}
+	scheme := bc.TrieDB().Scheme()
+	var inMemoryStateWindow uint64
+	switch {
+	case scheme == rawdb.HashScheme:
+		inMemoryStateWindow = cfg.TriesInMemory
+	case cfg.MaxDiffLayers > 0:
+		inMemoryStateWindow = uint64(cfg.MaxDiffLayers)
+	}
 	return ethapi.HistoryRetention{
-		TxIndexHistory:   txIndexHistory,
-		TxIndexDisabled:  cfg.TxIndexer == nil,
-		LogIndexHistory:  a.b.config.LogHistory,
-		LogIndexDisabled: a.b.config.LogNoHistory,
-		StateHistory:     cfg.StateHistory,
-		TrienodeHistory:  cfg.TrienodeHistory,
-		StateArchive:     cfg.ArchiveMode,
-		StateScheme:      bc.TrieDB().Scheme(),
-		OldestStateBlock: oldestStateBlock,
+		TxIndexHistory:      txIndexHistory,
+		TxIndexDisabled:     cfg.TxIndexer == nil,
+		LogIndexHistory:     a.b.config.LogHistory,
+		LogIndexDisabled:    a.b.config.LogNoHistory,
+		StateHistory:        cfg.StateHistory,
+		TrienodeHistory:     cfg.TrienodeHistory,
+		StateArchive:        cfg.ArchiveMode,
+		StateScheme:         scheme,
+		OldestStateBlock:    oldestStateBlock,
+		InMemoryStateWindow: inMemoryStateWindow,
 	}
 }
 
