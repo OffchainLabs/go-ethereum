@@ -877,9 +877,10 @@ func (c *ChainConfig) IsBPO5(num *big.Int, time uint64) bool {
 // adopt Amsterdam's EVM (EIP-7708, EIP-8024, EIP-8246 and the Arbitrum
 // gas-function ordering keyed on this rule) but not its block format,
 // consensus-layer hooks or state-gas schedule. The EIPs below stay disabled on
-// Arbitrum and are exposed through dedicated IsEIPxxxx methods and Rules
-// fields: EIP-2780, EIP-7843, EIP-7928, EIP-7976, EIP-7981, EIP-8037,
-// EIP-8038, EIP-8282.
+// Arbitrum and are exposed through dedicated Rules fields, plus IsEIPxxxx
+// methods for the ones header-level code checks without a Rules value:
+// EIP-2780, EIP-7843, EIP-7928, EIP-7976, EIP-7981, EIP-8037, EIP-8038,
+// EIP-8282.
 func (c *ChainConfig) IsAmsterdam(num *big.Int, time uint64, currentArbosVersion uint64) bool {
 	if c.IsArbitrum() {
 		return currentArbosVersion >= ArbosVersion_Amsterdam
