@@ -514,7 +514,8 @@ func (bc *BlockChain) EnableWitnessStats() bool {
 	return bc.cfg.EnableWitnessStats
 }
 
-// Arbitrum: BlockChainConfig returns the configuration the chain was created with.
+// Arbitrum: BlockChainConfig returns the node-local options the chain was opened
+// with, such as caching and history retention.
 func (bc *BlockChain) BlockChainConfig() BlockChainConfig {
 	return *bc.cfg
 }
