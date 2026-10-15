@@ -98,7 +98,7 @@ func newTxIndexer(config *TxIndexerConfig, chain *BlockChain) *txIndexer {
 		db:            chain.db,
 		term:          make(chan chan struct{}),
 		closed:        make(chan struct{}),
-		headCh:        make(chan ChainHeadEvent),
+		headCh:        make(chan ChainHeadEvent, 16),
 	}
 	indexer.headSub = chain.SubscribeChainHeadEvent(indexer.headCh)
 	indexer.head.Store(indexer.resolveHead())
@@ -123,12 +123,16 @@ func newTxIndexer(config *TxIndexerConfig, chain *BlockChain) *txIndexer {
 
 // run executes the scheduled indexing/unindexing task in a separate thread.
 // If the stop channel is closed, the task should terminate as soon as possible.
-// The done channel will be closed once the task is complete.
+// Once the task is complete, the cached tail is refreshed and the done channel
+// is closed.
 //
 // Existing transaction indexes are assumed to be valid, with both the head
 // and tail above the configured cutoff.
 func (indexer *txIndexer) run(head uint64, stop chan struct{}, done chan struct{}) {
-	defer func() { close(done) }()
+	defer func() {
+		indexer.tail.Store(rawdb.ReadTxIndexTail(indexer.db))
+		close(done)
+	}()
 
 	// Short circuit if the chain is either empty, or entirely below the
 	// cutoff point.
@@ -302,7 +306,6 @@ func (indexer *txIndexer) loop(chain *BlockChain) {
 		case <-done:
 			stop = nil
 			done = nil
-			indexer.tail.Store(rawdb.ReadTxIndexTail(indexer.db))
 
 		case ch := <-indexer.term:
 			if stop != nil {
