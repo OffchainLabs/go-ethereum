@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -96,15 +97,14 @@ func openWithTables(t *testing.T, version int, n int) *testDB {
 	return &db
 }
 
-// shortReleaseTimeout makes Close give up waiting for live iterators quickly.
-func shortReleaseTimeout(t *testing.T) {
+func setReleaseTimeout(t *testing.T, timeout time.Duration) {
 	old := iteratorReleaseTimeout
-	iteratorReleaseTimeout = 10 * time.Millisecond
+	iteratorReleaseTimeout = timeout
 	t.Cleanup(func() { iteratorReleaseTimeout = old })
 }
 
 func TestIteratorOutlivingClose(t *testing.T) {
-	shortReleaseTimeout(t)
+	setReleaseTimeout(t, 10*time.Millisecond)
 	for _, version := range []int{1, 2} {
 		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
 			db := openWithTables(t, version, 100)
@@ -113,8 +113,8 @@ func TestIteratorOutlivingClose(t *testing.T) {
 				t.Fatalf("Next on a populated database returned false, err: %v", it.Error())
 			}
 			key, value := common.CopyBytes(it.Key()), common.CopyBytes(it.Value())
-			if err := db.Close(); err != nil {
-				t.Fatalf("Close with a live iterator: %v", err)
+			if err := db.Close(); !errors.Is(err, errCloseDeferred) {
+				t.Fatalf("Close with a live iterator: got %v, want %v", err, errCloseDeferred)
 			}
 			if db.pebbleClosed() {
 				t.Fatal("pebble closed under a live iterator")
@@ -154,6 +154,8 @@ func TestIteratorOutlivingClose(t *testing.T) {
 }
 
 func TestCloseWaitsForRelease(t *testing.T) {
+	// Long enough that only the release can end Close's wait in time.
+	setReleaseTimeout(t, time.Minute)
 	for _, version := range []int{1, 2} {
 		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
 			db := openWithTables(t, version, 100)
@@ -173,8 +175,13 @@ func TestCloseWaitsForRelease(t *testing.T) {
 				t.Fatalf("Error during Close: got %v, want %v", err, db.errClosed)
 			}
 			it.Release()
-			if err := <-closed; err != nil {
-				t.Fatalf("Close: %v", err)
+			select {
+			case err := <-closed:
+				if err != nil {
+					t.Fatalf("Close: %v", err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("Close still waiting after the last iterator was released")
 			}
 			if !db.pebbleClosed() {
 				t.Fatal("pebble still open after Close returned")
@@ -184,7 +191,7 @@ func TestCloseWaitsForRelease(t *testing.T) {
 }
 
 func TestIteratorExhaustedBeforeClose(t *testing.T) {
-	shortReleaseTimeout(t)
+	setReleaseTimeout(t, 10*time.Millisecond)
 	for _, version := range []int{1, 2} {
 		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
 			db := openWithTables(t, version, 10)
@@ -218,6 +225,11 @@ func TestCloseWithoutLiveIterators(t *testing.T) {
 			if !db.pebbleClosed() {
 				t.Fatal("pebble still open after Close without live iterators")
 			}
+			late := db.NewIterator(nil, nil)
+			if late.Next() || !errors.Is(late.Error(), db.errClosed) {
+				t.Fatalf("iterator created after Close: Next true or Error %v, want %v", late.Error(), db.errClosed)
+			}
+			late.Release()
 			if err := db.SyncKeyValue(); !errors.Is(err, db.errClosed) {
 				t.Fatalf("SyncKeyValue after Close: got %v, want %v", err, db.errClosed)
 			}
@@ -275,7 +287,7 @@ func TestIteratorCloseDuringScan(t *testing.T) {
 				}()
 			}
 			scanning.Wait()
-			if err := db.Close(); err != nil {
+			if err := db.Close(); err != nil && !errors.Is(err, errCloseDeferred) {
 				t.Fatalf("Close: %v", err)
 			}
 			done.Wait()
@@ -289,5 +301,32 @@ func TestIteratorCloseDuringScan(t *testing.T) {
 				t.Fatal("pebble still open after every iterator was released")
 			}
 		})
+	}
+}
+
+// TestLiveIteratorsCloseOnce races the last release against stop giving up on
+// it, and checks that exactly one of them closes pebble.
+func TestLiveIteratorsCloseOnce(t *testing.T) {
+	setReleaseTimeout(t, 0)
+	for i := 0; i < 2000; i++ {
+		iteratorReleaseTimeout = time.Duration(i%50) * time.Microsecond
+		var (
+			l        liveIterators
+			closes   atomic.Int32
+			released = make(chan struct{})
+		)
+		l.add()
+		go func() {
+			defer close(released)
+			time.Sleep(time.Duration(i%37) * time.Microsecond)
+			l.release()
+		}()
+		if l.stop(func() { closes.Add(1) }) {
+			closes.Add(1)
+		}
+		<-released
+		if n := closes.Load(); n != 1 {
+			t.Fatalf("round %d: pebble closed %d times, want once", i, n)
+		}
 	}
 }

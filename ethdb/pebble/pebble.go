@@ -455,9 +455,15 @@ func (d *Database) Close() error {
 	// Methods that reach pebble now fail with ErrClosed, so the lock is not
 	// held while the owners of live iterators release them.
 	d.quitLock.Unlock()
+	if d.iterators.live() {
+		// Pebble syncs the WAL when it closes, which may now come after the
+		// process exits.
+		if err := d.syncWAL(); err != nil && !errors.Is(err, pebble.ErrReadOnly) {
+			log.Warn("Failed to sync database before close", "database", d.fn, "err", err)
+		}
+	}
 	if !d.iterators.stop(d.closeDeferred) {
-		log.Warn("Deferring database close until live iterators are released", "database", d.fn)
-		return nil
+		return errCloseDeferred
 	}
 	return d.db.Close()
 }
@@ -631,6 +637,10 @@ func (d *Database) SyncKeyValue() error {
 	if d.closed {
 		return pebble.ErrClosed
 	}
+	return d.syncWAL()
+}
+
+func (d *Database) syncWAL() error {
 	// The entry (value=nil) is not written to the database; it is only
 	// added to the WAL. Writing this special log entry in sync mode
 	// automatically flushes all previous writes, ensuring database

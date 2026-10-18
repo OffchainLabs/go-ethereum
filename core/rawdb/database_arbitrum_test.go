@@ -15,7 +15,8 @@ import (
 // is iterating it in hash scheme mode, as the filtermaps cleanup can when a
 // node shuts down during startup. The scan must end with an error, not crash.
 func TestSafeDeleteRangeCloseMidScan(t *testing.T) {
-	db, err := pebble.New(t.TempDir(), 16, 16, "", false, nil)
+	dir := t.TempDir()
+	db, err := pebble.New(dir, 16, 16, "", false, nil)
 	require.NoError(t, err)
 	batch := db.NewBatch()
 	for i := uint64(0); i < 50_000; i++ {
@@ -46,7 +47,13 @@ func TestSafeDeleteRangeCloseMidScan(t *testing.T) {
 		})
 	}()
 	<-scanning
-	require.NoError(t, db.Close())
+	// The live iterator outlasts Close's wait, so the close is deferred to its release.
+	require.Error(t, db.Close())
 	close(closed)
 	require.Error(t, <-result)
+
+	// SafeDeleteRange released the iterator, so pebble is closed and can be reopened.
+	db, err = pebble.New(dir, 16, 16, "", false, nil)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
 }

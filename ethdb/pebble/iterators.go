@@ -19,6 +19,7 @@
 package pebble
 
 import (
+	"errors"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -27,6 +28,10 @@ import (
 // iteratorReleaseTimeout is how long Close waits for live iterators to be
 // released before leaving the close of pebble to the last of them.
 var iteratorReleaseTimeout = 100 * time.Millisecond
+
+// errCloseDeferred is returned by Close when live iterators outlast the wait,
+// as pebble's own close would report them leaked.
+var errCloseDeferred = errors.New("database close deferred until live iterators are released")
 
 // liveIterators tracks a database's unreleased iterators. Pebble must not be
 // closed while any of them is open, so Close stops them and waits for their
@@ -44,6 +49,12 @@ func (l *liveIterators) add() {
 	l.lock.Lock()
 	l.count++
 	l.lock.Unlock()
+}
+
+func (l *liveIterators) live() bool {
+	l.lock.Lock()
+	defer l.lock.Unlock()
+	return l.count > 0
 }
 
 func (l *liveIterators) release() {
