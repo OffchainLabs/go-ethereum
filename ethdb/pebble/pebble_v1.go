@@ -97,6 +97,8 @@ type V1Database struct {
 	quitChan chan chan error // Quit channel to stop the metrics collection before closing the database
 	closed   bool            // keep track of whether we're Closed
 
+	iterators liveIterators // Unreleased iterators, pebble must not be closed under them
+
 	log log.Logger // Contextual logger tracking the database path
 
 	activeComp    int           // Current number of active compactions
@@ -356,9 +358,9 @@ func NewV1(file string, cache int, handles int, namespace string, readonly bool,
 // all io accesses to the underlying key-value store.
 func (d *V1Database) Close() error {
 	d.quitLock.Lock()
-	defer d.quitLock.Unlock()
 	// Allow double closing, simplifies things
 	if d.closed {
+		d.quitLock.Unlock()
 		return nil
 	}
 	d.closed = true
@@ -370,7 +372,21 @@ func (d *V1Database) Close() error {
 		}
 		d.quitChan = nil
 	}
+	// Methods that reach pebble now fail with ErrClosed, so the lock is not
+	// held while the owners of live iterators release them.
+	d.quitLock.Unlock()
+	if !d.iterators.stop(d.closeDeferred) {
+		log.Warn("Deferring database close until live iterators are released", "database", d.fn)
+		return nil
+	}
 	return d.db.Close()
+}
+
+// closeDeferred closes pebble once the iterators that outlived Close are released.
+func (d *V1Database) closeDeferred() {
+	if err := d.db.Close(); err != nil {
+		log.Error("Failed to close database", "database", d.fn, "err", err)
+	}
 }
 
 // Has retrieves if a key is present in the key-value store.
@@ -469,6 +485,11 @@ func (d *V1Database) NewBatchWithSize(size int) ethdb.Batch {
 // Stat returns the internal metrics of Pebble in a text format. It's a developer
 // method to read everything there is to read, independent of Pebble version.
 func (d *V1Database) Stat() (string, error) {
+	d.quitLock.RLock()
+	defer d.quitLock.RUnlock()
+	if d.closed {
+		return "", pebble.ErrClosed
+	}
 	return d.db.Metrics().String(), nil
 }
 
@@ -480,6 +501,14 @@ func (d *V1Database) Stat() (string, error) {
 // is treated as a key after all keys in the data store. If both is nil then it
 // will compact entire data store.
 func (d *V1Database) Compact(start []byte, limit []byte) error {
+	// Checked up front only, holding the lock through a compaction would stall
+	// Close for as long as it runs.
+	d.quitLock.RLock()
+	closed := d.closed
+	d.quitLock.RUnlock()
+	if closed {
+		return pebble.ErrClosed
+	}
 	// There is no special flag to represent the end of key range
 	// in pebble(nil in leveldb). Use an ugly hack to construct a
 	// large key to represent it.
@@ -502,6 +531,11 @@ func (d *V1Database) Path() string {
 // SyncKeyValue flushes all pending writes in the write-ahead-log to disk,
 // ensuring data durability up to that point.
 func (d *V1Database) SyncKeyValue() error {
+	d.quitLock.RLock()
+	defer d.quitLock.RUnlock()
+	if d.closed {
+		return pebble.ErrClosed
+	}
 	// The entry (value=nil) is not written to the database; it is only
 	// added to the WAL. Writing this special log entry in sync mode
 	// automatically flushes all previous writes, ensuring database
@@ -515,12 +549,21 @@ func (d *V1Database) SyncKeyValue() error {
 // of database content with a particular key prefix, starting at a particular
 // initial key (or after, if it does not exist).
 func (d *V1Database) NewIterator(prefix []byte, start []byte) ethdb.Iterator {
-	iter, _ := d.db.NewIter(&pebble.IterOptions{
+	d.quitLock.RLock()
+	defer d.quitLock.RUnlock()
+	if d.closed {
+		return &errorIterator{err: pebble.ErrClosed}
+	}
+	iter, err := d.db.NewIter(&pebble.IterOptions{
 		LowerBound: append(prefix, start...),
 		UpperBound: upperBound(prefix),
 	})
+	if err != nil {
+		return &errorIterator{err: err}
+	}
+	d.iterators.add()
 	iter.First()
-	return &v1pebbleIterator{iter: iter, moved: true, released: false}
+	return &v1pebbleIterator{db: d, iter: iter, moved: true, released: false}
 }
 
 // meter periodically retrieves internal pebble counters and reports them to
@@ -797,14 +840,20 @@ func (b *v1batch) Close() {
 //
 // The v1pebbleIterator is not thread-safe.
 type v1pebbleIterator struct {
+	db       *V1Database
 	iter     *pebble.Iterator
 	moved    bool
 	released bool
+	err      error // pebble.ErrClosed once Next finds the database closed
 }
 
 // Next moves the iterator to the next key/value pair. It returns whether the
 // iterator is exhausted.
 func (iter *v1pebbleIterator) Next() bool {
+	if iter.db.iterators.stopped.Load() {
+		iter.err = pebble.ErrClosed
+		return false
+	}
 	if iter.moved {
 		iter.moved = false
 		return iter.iter.Valid()
@@ -815,6 +864,9 @@ func (iter *v1pebbleIterator) Next() bool {
 // Error returns any accumulated error. Exhausting all the key/value pairs
 // is not considered to be an error.
 func (iter *v1pebbleIterator) Error() error {
+	if iter.err != nil {
+		return iter.err
+	}
 	return iter.iter.Error()
 }
 
@@ -822,6 +874,9 @@ func (iter *v1pebbleIterator) Error() error {
 // should not modify the contents of the returned slice, and its contents may
 // change on the next call to Next.
 func (iter *v1pebbleIterator) Key() []byte {
+	if iter.err != nil {
+		return nil
+	}
 	return iter.iter.Key()
 }
 
@@ -829,6 +884,9 @@ func (iter *v1pebbleIterator) Key() []byte {
 // caller should not modify the contents of the returned slice, and its contents
 // may change on the next call to Next.
 func (iter *v1pebbleIterator) Value() []byte {
+	if iter.err != nil {
+		return nil
+	}
 	return iter.iter.Value()
 }
 
@@ -838,5 +896,6 @@ func (iter *v1pebbleIterator) Release() {
 	if !iter.released {
 		iter.iter.Close()
 		iter.released = true
+		iter.db.iterators.release()
 	}
 }
