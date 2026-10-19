@@ -923,6 +923,13 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 		contractCreation = msg.To == nil
 		floorDataGas     uint64
 	)
+	// Arbitrum: the chain owner enables EIP-7976 and EIP-7981 through ArbOwner
+	// rather than the Amsterdam fork rule. Only IntrinsicGas and FloorDataGas
+	// read these two fields.
+	if st.evm.ProcessingHook.IsCalldataPricingIncrease7976Enabled() {
+		rules.IsEIP7976 = true
+		rules.IsEIP7981 = true
+	}
 	// Validate the message and pre-pay gas.
 	if err := st.preCheck(rules); err != nil {
 		return nil, err

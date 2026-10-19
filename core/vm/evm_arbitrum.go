@@ -66,6 +66,7 @@ type TxProcessingHook interface {
 	MsgIsNonMutating() bool
 	ExecuteWASM(scope *ScopeContext, input []byte, evm *EVM) ([]byte, error)
 	IsCalldataPricingIncreaseEnabled() bool
+	IsCalldataPricingIncrease7976Enabled() bool
 }
 
 type DefaultTxProcessor struct {
@@ -124,6 +125,12 @@ func (p DefaultTxProcessor) ExecuteWASM(_ *ScopeContext, _ []byte, evm *EVM) ([]
 // The default behavior for go-ethereum is to enable calldata pricing increase. (EIP-7623)
 func (p DefaultTxProcessor) IsCalldataPricingIncreaseEnabled() bool {
 	return true
+}
+
+// Vanilla go-ethereum activates EIP-7976 and EIP-7981 through the Amsterdam
+// fork rule, so the hook adds nothing.
+func (p DefaultTxProcessor) IsCalldataPricingIncrease7976Enabled() bool {
+	return false
 }
 
 func (p DefaultTxProcessor) RevertedTxHook(_ *uint64) error {
