@@ -2084,8 +2084,14 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 
 	timeout := txSyncTimeout(api.b, timeoutMs)
 
-	// Arbitrum: the publisher may answer without the block reaching this node.
+	ch := make(chan core.ChainEvent, 128)
+	sub := api.b.SubscribeChainEvent(ch)
+	defer sub.Unsubscribe()
+
+	var hash common.Hash
 	if api.b.RPCTxSyncViaPublisher() {
+		// Arbitrum: the publisher submits the tx and may return the receipt without the block
+		// reaching this node; otherwise wait for the block below.
 		if err := checkSubmittable(api.b, tx); err != nil {
 			return nil, err
 		}
@@ -2096,16 +2102,13 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 		if receipt != nil {
 			return receipt, nil
 		}
-		// Not handled: submit and wait for the block locally.
-	}
-
-	ch := make(chan core.ChainEvent, 128)
-	sub := api.b.SubscribeChainEvent(ch)
-	defer sub.Unsubscribe()
-
-	hash, err := SubmitTransaction(ctx, api.b, tx)
-	if err != nil {
-		return nil, err
+		hash = tx.Hash()
+	} else {
+		var err error
+		hash, err = SubmitTransaction(ctx, api.b, tx)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	receiptCtx, cancel := context.WithTimeout(ctx, timeout)

@@ -3,6 +3,7 @@ package ethapi
 import (
 	"context"
 	"errors"
+	"math/big"
 	"testing"
 	"time"
 
@@ -70,19 +71,57 @@ func TestSendRawTransactionSync_ViaPublisherReturnsPublisherReceipt(t *testing.T
 	}
 }
 
-func TestSendRawTransactionSync_ViaPublisherFallsBackWhenNotHandled(t *testing.T) {
+func TestSendRawTransactionSync_ViaPublisherWaitsForBlockOfSubmittedTx(t *testing.T) {
 	t.Parallel()
-	api, b := newPublisherTestAPI(t, true, func(*types.Transaction, arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
-		return nil, nil
+	for _, tc := range []struct {
+		name             string
+		blockBeforeReply bool
+	}{
+		// The block lands before the publisher replies: missed unless the handler subscribed first.
+		{name: "block before publisher replies", blockBeforeReply: true},
+		{name: "block after publisher replies", blockBeforeReply: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var b *publisherTestBackend
+			var api *TransactionAPI
+			api, b = newPublisherTestAPI(t, true, func(tx *types.Transaction, _ arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
+				// Submitted elsewhere (as by a sequencer); the block reaches this node as a chain event.
+				if tc.blockBeforeReply {
+					sendTestBlockEvent(b, tx)
+				} else {
+					go sendTestBlockEvent(b, tx)
+				}
+				return nil, nil
+			})
+			b.autoMine = false
+			raw, tx := makeSelfSignedRaw(t, api, b.acc.Address)
+			timeoutMs := uint64(2000)
+			receipt, err := api.SendRawTransactionSync(context.Background(), raw, &timeoutMs)
+			if err != nil {
+				t.Fatalf("expected the receipt from the block event, got %v", err)
+			}
+			if receipt["transactionHash"] != tx.Hash() || receipt["blockHash"] != fakeBlockHash(tx.Hash()) {
+				t.Fatalf("unexpected receipt %v", receipt)
+			}
+			if b.sentTx != nil {
+				t.Fatal("tx was submitted a second time")
+			}
+		})
+	}
+}
+
+// sendTestBlockEvent announces a block holding tx, as the chain does once it is sequenced.
+func sendTestBlockEvent(b *publisherTestBackend, tx *types.Transaction) {
+	num := b.chain.CurrentHeader().Number.Uint64() + 1
+	b.chainFeed.Send(core.ChainEvent{
+		Header: &types.Header{Number: new(big.Int).SetUint64(num)},
+		Receipts: types.Receipts{{
+			TxHash: tx.Hash(), Status: types.ReceiptStatusSuccessful, BlockHash: fakeBlockHash(tx.Hash()),
+			BlockNumber: new(big.Int).SetUint64(num), CumulativeGasUsed: 21000, GasUsed: 21000,
+		}},
+		Transactions: types.Transactions{tx},
 	})
-	raw, _ := makeSelfSignedRaw(t, api, b.acc.Address)
-	receipt, err := api.SendRawTransactionSync(context.Background(), raw, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := receipt["blockNumber"]; !ok || b.sentTx == nil {
-		t.Fatalf("expected the locally mined receipt, got %v", receipt)
-	}
 }
 
 func TestSendRawTransactionSync_ViaPublisherReturnsPublisherError(t *testing.T) {

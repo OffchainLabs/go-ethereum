@@ -559,7 +559,7 @@ func (b *EthAPIBackend) RPCTxSyncViaPublisher() bool {
 }
 
 func (b *EthAPIBackend) PublishTransactionWithReceipt(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
-	return nil, nil
+	return nil, b.SendTx(ctx, tx)
 }
 
 func (b *EthAPIBackend) FallbackClient() types.FallbackClient {
