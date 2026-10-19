@@ -124,5 +124,5 @@ var DefaultConfig = Config{
 	// EIP-7966: eth_sendRawTransactionSync timeouts
 	TxSyncDefaultTimeout: ethconfig.Defaults.TxSyncDefaultTimeout,
 	TxSyncMaxTimeout:     ethconfig.Defaults.TxSyncMaxTimeout,
-	TxSyncViaPublisher:   false,
+	TxSyncViaPublisher:   ethconfig.Defaults.TxSyncViaPublisher,
 }
