@@ -1933,6 +1933,20 @@ func (api *TransactionAPI) sign(addr common.Address, tx *types.Transaction) (*ty
 	return wallet.SignTx(account, tx, api.b.ChainConfig().ChainID)
 }
 
+// checkSubmittable runs the checks SubmitTransaction makes before handing a tx to the backend.
+func checkSubmittable(b Backend, tx *types.Transaction) error {
+	// If the transaction fee cap is already specified, ensure the
+	// fee of the given transaction is _reasonable_.
+	if err := checkTxFee(tx.GasPrice(), tx.Gas(), b.RPCTxFeeCap()); err != nil {
+		return err
+	}
+	if !b.UnprotectedAllowed() && !tx.Protected() {
+		// Ensure only eip155 signed transactions are submitted if EIP155Required is set.
+		return errors.New("only replay-protected (EIP-155) transactions allowed over RPC")
+	}
+	return nil
+}
+
 // SubmitTransaction is a helper function that submits tx to txPool and logs a message.
 func SubmitTransaction(ctx context.Context, b Backend, tx *types.Transaction) (common.Hash, error) {
 	if err := checkSubmittable(b, tx); err != nil {
@@ -2157,6 +2171,24 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 			}
 		}
 	}
+}
+
+// txSyncTimeout is how long eth_sendRawTransactionSync waits for the receipt.
+func txSyncTimeout(b Backend, timeoutMs *uint64) time.Duration {
+	var (
+		maxTimeout     = b.RPCTxSyncMaxTimeout()
+		defaultTimeout = b.RPCTxSyncDefaultTimeout()
+		timeout        = defaultTimeout
+	)
+	if timeoutMs != nil && *timeoutMs > 0 {
+		req := time.Duration(*timeoutMs) * time.Millisecond
+		if req > maxTimeout {
+			timeout = maxTimeout
+		} else {
+			timeout = req
+		}
+	}
+	return timeout
 }
 
 // Sign calculates an ECDSA signature for:
