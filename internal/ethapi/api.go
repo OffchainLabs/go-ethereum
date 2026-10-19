@@ -2082,12 +2082,14 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 		}
 	}
 
+	timeout := txSyncTimeout(api.b, timeoutMs)
+
 	// Arbitrum: the publisher may answer without the block reaching this node.
 	if api.b.RPCTxSyncViaPublisher() {
 		if err := checkSubmittable(api.b, tx); err != nil {
 			return nil, err
 		}
-		receipt, err := api.b.PublishTransactionWithReceipt(ctx, tx, arbitrum_types.PublishTxnRequestParams{Timeout: txSyncTimeout(api.b, timeoutMs)})
+		receipt, err := api.b.PublishTransactionWithReceipt(ctx, tx, arbitrum_types.PublishTxnRequestParams{Timeout: timeout})
 		if err != nil {
 			return nil, err
 		}
@@ -2106,7 +2108,6 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 		return nil, err
 	}
 
-	timeout := txSyncTimeout(api.b, timeoutMs)
 	receiptCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
