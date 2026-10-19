@@ -558,7 +558,7 @@ func (b *EthAPIBackend) RPCTxSyncViaPublisher() bool {
 	return false
 }
 
-func (b *EthAPIBackend) PublishTransactionWithReceipt(ctx context.Context, tx *types.Transaction, params arbitrum_types.RequestParams) (map[string]interface{}, error) {
+func (b *EthAPIBackend) PublishTransactionWithReceipt(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
 	return nil, nil
 }
 
