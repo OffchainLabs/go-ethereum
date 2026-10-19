@@ -60,6 +60,14 @@ func (a *APIBackend) RPCTxSyncMaxTimeout() time.Duration {
 	return a.b.config.TxSyncMaxTimeout
 }
 
+func (a *APIBackend) RPCTxSyncViaPublisher() bool {
+	return a.b.config.TxSyncViaPublisher
+}
+
+func (a *APIBackend) PublishTransactionWithReceipt(ctx context.Context, tx *types.Transaction, params arbitrum_types.RequestParams) (map[string]interface{}, error) {
+	return a.b.arb.PublishTransactionWithReceipt(ctx, tx, params)
+}
+
 type errorFilteredFallbackClient struct {
 	impl types.FallbackClient
 	url  string
