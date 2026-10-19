@@ -30,6 +30,7 @@ import (
 	"github.com/ethereum/go-ethereum/accounts"
 	"github.com/ethereum/go-ethereum/arbitrum/filter"
 	"github.com/ethereum/go-ethereum/arbitrum/retryables"
+	"github.com/ethereum/go-ethereum/arbitrum_types"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/common/math"
@@ -2067,14 +2068,19 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 		}
 	}
 
-	// Arbitrum: the backend may answer without waiting for the block to reach this node.
-	if backend, ok := api.b.(SyncTxBackend); ok {
+	// Arbitrum: the publisher may answer without the block reaching this node.
+	if api.b.RPCTxSyncViaPublisher() {
 		if err := checkSubmittable(api.b, tx); err != nil {
 			return nil, err
 		}
-		if receipt, served, err := backend.SendTxSync(ctx, tx, txSyncTimeout(api.b, timeoutMs)); served {
-			return receipt, err
+		receipt, err := api.b.PublishTransactionWithReceipt(ctx, tx, arbitrum_types.RequestParams{Timeout: txSyncTimeout(api.b, timeoutMs)})
+		if err != nil {
+			return nil, err
 		}
+		if receipt != nil {
+			return receipt, nil
+		}
+		// Not handled: submit and wait for the block locally.
 	}
 
 	ch := make(chan core.ChainEvent, 128)

@@ -37,6 +37,7 @@ import (
 	"github.com/ethereum/go-ethereum/accounts"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/accounts/keystore"
+	"github.com/ethereum/go-ethereum/arbitrum_types"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/consensus"
@@ -4251,6 +4252,14 @@ func (b *testBackend) RPCTxSyncMaxTimeout() time.Duration {
 }
 func (b *backendMock) RPCTxSyncDefaultTimeout() time.Duration { return 2 * time.Second }
 func (b *backendMock) RPCTxSyncMaxTimeout() time.Duration     { return 5 * time.Minute }
+func (b *backendMock) RPCTxSyncViaPublisher() bool            { return false }
+func (b *backendMock) PublishTransactionWithReceipt(context.Context, *types.Transaction, arbitrum_types.RequestParams) (map[string]interface{}, error) {
+	return nil, nil
+}
+func (b *testBackend) RPCTxSyncViaPublisher() bool { return false }
+func (b *testBackend) PublishTransactionWithReceipt(context.Context, *types.Transaction, arbitrum_types.RequestParams) (map[string]interface{}, error) {
+	return nil, nil
+}
 
 func makeSignedRaw(t *testing.T, api *TransactionAPI, from, to common.Address, value *big.Int) (hexutil.Bytes, *types.Transaction) {
 	t.Helper()
