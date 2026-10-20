@@ -127,8 +127,6 @@ func (p DefaultTxProcessor) IsCalldataPricingIncreaseEnabled() bool {
 	return true
 }
 
-// Vanilla go-ethereum activates EIP-7976 and EIP-7981 through the Amsterdam
-// fork rule, so the hook adds nothing.
 func (p DefaultTxProcessor) IsCalldataPricingIncrease7976And7981Enabled() bool {
 	return false
 }

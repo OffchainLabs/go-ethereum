@@ -27,16 +27,12 @@ import (
 	"github.com/holiman/uint256"
 )
 
-// ownerEnabled7976And7981Hook is the default processing hook with the owner-gated
-// EIP-7976 and EIP-7981 pricing switched on.
 type ownerEnabled7976And7981Hook struct {
 	vm.TxProcessingHook
 }
 
 func (ownerEnabled7976And7981Hook) IsCalldataPricingIncrease7976And7981Enabled() bool { return true }
 
-// TestOwnerEnabled7976And7981Pricing checks that the processing hook turns on EIP-7976
-// and EIP-7981 pricing on a chain whose fork rules leave both off.
 func TestOwnerEnabled7976And7981Pricing(t *testing.T) {
 	cfg := *params.MergedTestChainConfig
 	signer := types.LatestSigner(&cfg)
