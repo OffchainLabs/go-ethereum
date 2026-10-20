@@ -4253,12 +4253,12 @@ func (b *testBackend) RPCTxSyncMaxTimeout() time.Duration {
 func (b *backendMock) RPCTxSyncDefaultTimeout() time.Duration { return 2 * time.Second }
 func (b *backendMock) RPCTxSyncMaxTimeout() time.Duration     { return 5 * time.Minute }
 func (b *backendMock) RPCTxSyncForward() bool                 { return false }
-func (b *backendMock) PublishTransactionWithReceipt(ctx context.Context, tx *types.Transaction, _ arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
-	return nil, b.SendTx(ctx, tx)
+func (b *backendMock) PublishTransactionWithReceipt(context.Context, *types.Transaction, arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
+	return nil, errors.ErrUnsupported
 }
 func (b *testBackend) RPCTxSyncForward() bool { return false }
-func (b *testBackend) PublishTransactionWithReceipt(ctx context.Context, tx *types.Transaction, _ arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
-	return nil, b.SendTx(ctx, tx)
+func (b *testBackend) PublishTransactionWithReceipt(context.Context, *types.Transaction, arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
+	return nil, errors.ErrUnsupported
 }
 
 func makeSignedRaw(t *testing.T, api *TransactionAPI, from, to common.Address, value *big.Int) (hexutil.Bytes, *types.Transaction) {

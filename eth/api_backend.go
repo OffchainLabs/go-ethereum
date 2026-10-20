@@ -558,8 +558,9 @@ func (b *EthAPIBackend) RPCTxSyncForward() bool {
 	return false
 }
 
+// PublishTransactionWithReceipt is unsupported: RPCTxSyncForward is always false here.
 func (b *EthAPIBackend) PublishTransactionWithReceipt(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
-	return nil, b.SendTx(ctx, tx)
+	return nil, errors.ErrUnsupported
 }
 
 func (b *EthAPIBackend) FallbackClient() types.FallbackClient {
