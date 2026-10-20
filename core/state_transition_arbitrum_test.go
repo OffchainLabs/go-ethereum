@@ -27,17 +27,17 @@ import (
 	"github.com/holiman/uint256"
 )
 
-// ownerEnabled7976Hook is the default processing hook with the owner-gated
+// ownerEnabled7976And7981Hook is the default processing hook with the owner-gated
 // EIP-7976 and EIP-7981 pricing switched on.
-type ownerEnabled7976Hook struct {
+type ownerEnabled7976And7981Hook struct {
 	vm.TxProcessingHook
 }
 
-func (ownerEnabled7976Hook) IsCalldataPricingIncrease7976Enabled() bool { return true }
+func (ownerEnabled7976And7981Hook) IsCalldataPricingIncrease7976And7981Enabled() bool { return true }
 
-// TestOwnerEnabled7976Pricing checks that the processing hook turns on EIP-7976
+// TestOwnerEnabled7976And7981Pricing checks that the processing hook turns on EIP-7976
 // and EIP-7981 pricing on a chain whose fork rules leave both off.
-func TestOwnerEnabled7976Pricing(t *testing.T) {
+func TestOwnerEnabled7976And7981Pricing(t *testing.T) {
 	cfg := *params.MergedTestChainConfig
 	signer := types.LatestSigner(&cfg)
 	if rules := cfg.Rules(big.NewInt(0), true, 0, 0); rules.IsEIP7976 || rules.IsEIP7981 {
@@ -94,7 +94,7 @@ func TestOwnerEnabled7976Pricing(t *testing.T) {
 			}
 			evm := vm.NewEVM(ctx, sdb, &cfg, vm.Config{NoBaseFee: true})
 			if test.ownerOn {
-				evm.ProcessingHook = ownerEnabled7976Hook{evm.ProcessingHook}
+				evm.ProcessingHook = ownerEnabled7976And7981Hook{evm.ProcessingHook}
 			}
 			tx := types.MustSignNewTx(senderKey, signer, &types.DynamicFeeTx{
 				ChainID:    cfg.ChainID,

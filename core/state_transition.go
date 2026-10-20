@@ -927,7 +927,7 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 	// rather than the Amsterdam fork rule. ArbOwner only lets the owner enable
 	// them while the EIP-7623 floor is enabled, so this bit implies that one.
 	// Only IntrinsicGas and FloorDataGas read these two fields.
-	if st.evm.ProcessingHook.IsCalldataPricingIncrease7976Enabled() {
+	if st.evm.ProcessingHook.IsCalldataPricingIncrease7976And7981Enabled() {
 		rules.IsEIP7976 = true
 		rules.IsEIP7981 = true
 	}
