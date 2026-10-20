@@ -251,6 +251,104 @@ func TestBuildCapabilities(t *testing.T) {
 				},
 			},
 		},
+		{
+			name:    "full mode honors a configured in-memory state window",
+			headNum: 5_000_000,
+			cutoff:  0,
+			ret: HistoryRetention{
+				StateScheme:         rawdb.HashScheme,
+				InMemoryStateWindow: 1_000,
+			},
+			expected: map[string]CapabilityResource{
+				"state": {
+					OldestBlock:    hexUintPtr(5_000_000 - 1_000 + 1),
+					DeleteStrategy: windowStrategy(1_000),
+				},
+				"stateproofs": {
+					OldestBlock:    hexUintPtr(5_000_000 - 1_000 + 1),
+					DeleteStrategy: windowStrategy(1_000),
+				},
+			},
+		},
+		{
+			name:    "path archive without trienode history honors a configured in-memory state window",
+			headNum: 5_000_000,
+			cutoff:  0,
+			ret: HistoryRetention{
+				StateArchive:        true,
+				StateScheme:         rawdb.PathScheme,
+				StateHistory:        90_000,
+				TrienodeHistory:     -1,
+				InMemoryStateWindow: 1_000,
+			},
+			expected: map[string]CapabilityResource{
+				"stateproofs": {
+					OldestBlock:    hexUintPtr(5_000_000 - 1_000 + 1),
+					DeleteStrategy: windowStrategy(1_000),
+				},
+			},
+		},
+		{
+			name:    "tx index disabled",
+			headNum: 5_000_000,
+			cutoff:  0,
+			ret: HistoryRetention{
+				StateScheme:     rawdb.PathScheme,
+				TxIndexHistory:  2_350_000,
+				TxIndexDisabled: true,
+			},
+			expected: map[string]CapabilityResource{
+				"tx": {Disabled: true},
+			},
+		},
+		{
+			name:    "path archive state floored at oldest state block",
+			headNum: 300_000_000,
+			cutoff:  0,
+			ret: HistoryRetention{
+				StateArchive:     true,
+				StateScheme:      rawdb.PathScheme,
+				TrienodeHistory:  -1,
+				OldestStateBlock: 22_207_817,
+			},
+			expected: map[string]CapabilityResource{
+				"blocks": {OldestBlock: hexUintPtr(0)},
+				"state":  {OldestBlock: hexUintPtr(22_207_817)},
+				"stateproofs": {
+					OldestBlock:    hexUintPtr(300_000_000 - corestate.DefaultTriesInMemory + 1),
+					DeleteStrategy: windowStrategy(corestate.DefaultTriesInMemory),
+				},
+			},
+		},
+		{
+			name:    "hash archive state floored at oldest state block",
+			headNum: 300_000_000,
+			cutoff:  0,
+			ret: HistoryRetention{
+				StateArchive:     true,
+				StateScheme:      rawdb.HashScheme,
+				OldestStateBlock: 22_207_817,
+			},
+			expected: map[string]CapabilityResource{
+				"state":       {OldestBlock: hexUintPtr(22_207_817)},
+				"stateproofs": {OldestBlock: hexUintPtr(22_207_817)},
+			},
+		},
+		{
+			name:    "full mode state window clamped to oldest state block",
+			headNum: 22_207_817 + 10,
+			cutoff:  0,
+			ret: HistoryRetention{
+				StateScheme:      rawdb.HashScheme,
+				OldestStateBlock: 22_207_817,
+			},
+			expected: map[string]CapabilityResource{
+				"state": {
+					OldestBlock:    hexUintPtr(22_207_817),
+					DeleteStrategy: windowStrategy(corestate.DefaultTriesInMemory),
+				},
+			},
+		},
 	}
 
 	for _, tt := range tests {
