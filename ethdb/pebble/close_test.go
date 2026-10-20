@@ -321,7 +321,7 @@ func TestLiveIteratorsCloseOnce(t *testing.T) {
 			time.Sleep(time.Duration(i%37) * time.Microsecond)
 			l.release()
 		}()
-		if l.stop(func() { closes.Add(1) }) {
+		if l.stop(func() { closes.Add(1) }) == 0 {
 			closes.Add(1)
 		}
 		<-released

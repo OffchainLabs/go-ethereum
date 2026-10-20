@@ -75,14 +75,14 @@ func (l *liveIterators) release() {
 }
 
 // stop makes live iterators report ErrClosed and waits for them to be
-// released. It reports whether they were, otherwise closePebble runs on the
-// last release.
-func (l *liveIterators) stop(closePebble func()) bool {
+// released. It returns how many are still live, in which case closePebble
+// runs on the last release.
+func (l *liveIterators) stop(closePebble func()) int {
 	l.stopped.Store(true)
 	l.lock.Lock()
 	if l.count == 0 {
 		l.lock.Unlock()
-		return true
+		return 0
 	}
 	released := make(chan struct{})
 	l.released = released
@@ -92,16 +92,15 @@ func (l *liveIterators) stop(closePebble func()) bool {
 	defer timer.Stop()
 	select {
 	case <-released:
-		return true
+		return 0
 	case <-timer.C:
 	}
 	l.lock.Lock()
 	defer l.lock.Unlock()
-	if l.count == 0 {
-		return true
+	if l.count > 0 {
+		l.onLast = closePebble
 	}
-	l.onLast = closePebble
-	return false
+	return l.count
 }
 
 // errorIterator is an exhausted iterator that reports err, returned when an

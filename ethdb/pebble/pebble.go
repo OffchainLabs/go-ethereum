@@ -462,7 +462,8 @@ func (d *Database) Close() error {
 			log.Warn("Failed to sync database before close", "database", d.fn, "err", err)
 		}
 	}
-	if !d.iterators.stop(d.closeDeferred) {
+	if live := d.iterators.stop(d.closeDeferred); live > 0 {
+		log.Warn("Deferring database close until live iterators are released", "database", d.fn, "iterators", live)
 		return errCloseDeferred
 	}
 	return d.db.Close()
@@ -472,7 +473,9 @@ func (d *Database) Close() error {
 func (d *Database) closeDeferred() {
 	if err := d.db.Close(); err != nil {
 		log.Error("Failed to close database", "database", d.fn, "err", err)
+		return
 	}
+	log.Info("Closed database after its live iterators were released", "database", d.fn)
 }
 
 // Has retrieves if a key is present in the key-value store.
