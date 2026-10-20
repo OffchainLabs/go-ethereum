@@ -693,10 +693,36 @@ func (a *APIBackend) HistoryPruningCutoff() uint64 {
 }
 
 func (a *APIBackend) HistoryRetention() ethapi.HistoryRetention {
+	bc := a.BlockChain()
+	cfg := bc.BlockChainConfig()
+	var txIndexHistory uint64
+	if cfg.TxIndexer != nil {
+		txIndexHistory = cfg.TxIndexer.Limit
+	}
+	// Pre-Nitro state is served only through the classic fallback client.
+	var oldestStateBlock uint64
+	if a.fallbackClient == nil {
+		oldestStateBlock = a.ChainConfig().ArbitrumChainParams.GenesisBlockNum
+	}
+	scheme := bc.TrieDB().Scheme()
+	var inMemoryStateWindow uint64
+	switch {
+	case scheme == rawdb.HashScheme:
+		inMemoryStateWindow = cfg.TriesInMemory
+	case cfg.MaxDiffLayers > 0:
+		inMemoryStateWindow = uint64(cfg.MaxDiffLayers)
+	}
 	return ethapi.HistoryRetention{
-		LogIndexHistory:  a.b.config.LogHistory,
-		LogIndexDisabled: a.b.config.LogNoHistory,
-		StateScheme:      a.BlockChain().TrieDB().Scheme(),
+		TxIndexHistory:      txIndexHistory,
+		TxIndexDisabled:     cfg.TxIndexer == nil,
+		LogIndexHistory:     a.b.config.LogHistory,
+		LogIndexDisabled:    a.b.config.LogNoHistory,
+		StateHistory:        cfg.StateHistory,
+		TrienodeHistory:     cfg.TrienodeHistory,
+		StateArchive:        cfg.ArchiveMode,
+		StateScheme:         scheme,
+		OldestStateBlock:    oldestStateBlock,
+		InMemoryStateWindow: inMemoryStateWindow,
 	}
 }
 
