@@ -924,8 +924,9 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 		floorDataGas     uint64
 	)
 	// Arbitrum: the chain owner enables EIP-7976 and EIP-7981 through ArbOwner
-	// rather than the Amsterdam fork rule. Only IntrinsicGas and FloorDataGas
-	// read these two fields.
+	// rather than the Amsterdam fork rule. ArbOwner only lets the owner enable
+	// them while the EIP-7623 floor is enabled, so this bit implies that one.
+	// Only IntrinsicGas and FloorDataGas read these two fields.
 	if st.evm.ProcessingHook.IsCalldataPricingIncrease7976Enabled() {
 		rules.IsEIP7976 = true
 		rules.IsEIP7981 = true
