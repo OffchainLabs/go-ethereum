@@ -62,8 +62,9 @@ type Backend interface {
 	UnprotectedAllowed() bool     // allows only for EIP155 transactions.
 	RPCTxSyncDefaultTimeout() time.Duration
 	RPCTxSyncMaxTimeout() time.Duration
-	// RPCTxSyncViaPublisher makes eth_sendRawTransactionSync ask PublishTransactionWithReceipt first.
-	RPCTxSyncViaPublisher() bool
+	// RPCTxSyncForward makes eth_sendRawTransactionSync call PublishTransactionWithReceipt
+	// instead of SubmitTransaction.
+	RPCTxSyncForward() bool
 	// PublishTransactionWithReceipt submits tx and returns its receipt if it has one. (nil, nil)
 	// means tx was submitted and the caller waits for its block locally; it must never be
 	// returned without submitting tx, or the caller waits until its timeout.

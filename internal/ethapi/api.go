@@ -2089,7 +2089,7 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 	defer sub.Unsubscribe()
 
 	var hash common.Hash
-	if api.b.RPCTxSyncViaPublisher() {
+	if api.b.RPCTxSyncForward() {
 		// Arbitrum: the publisher submits the tx and may return the receipt without the block
 		// reaching this node; otherwise wait for the block below.
 		if err := checkSubmittable(api.b, tx); err != nil {

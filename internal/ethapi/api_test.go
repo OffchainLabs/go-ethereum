@@ -4252,11 +4252,11 @@ func (b *testBackend) RPCTxSyncMaxTimeout() time.Duration {
 }
 func (b *backendMock) RPCTxSyncDefaultTimeout() time.Duration { return 2 * time.Second }
 func (b *backendMock) RPCTxSyncMaxTimeout() time.Duration     { return 5 * time.Minute }
-func (b *backendMock) RPCTxSyncViaPublisher() bool            { return false }
+func (b *backendMock) RPCTxSyncForward() bool                 { return false }
 func (b *backendMock) PublishTransactionWithReceipt(ctx context.Context, tx *types.Transaction, _ arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
 	return nil, b.SendTx(ctx, tx)
 }
-func (b *testBackend) RPCTxSyncViaPublisher() bool { return false }
+func (b *testBackend) RPCTxSyncForward() bool { return false }
 func (b *testBackend) PublishTransactionWithReceipt(ctx context.Context, tx *types.Transaction, _ arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
 	return nil, b.SendTx(ctx, tx)
 }

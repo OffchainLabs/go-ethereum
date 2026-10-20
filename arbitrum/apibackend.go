@@ -60,8 +60,8 @@ func (a *APIBackend) RPCTxSyncMaxTimeout() time.Duration {
 	return a.b.config.TxSyncMaxTimeout
 }
 
-func (a *APIBackend) RPCTxSyncViaPublisher() bool {
-	return a.b.config.TxSyncViaPublisher
+func (a *APIBackend) RPCTxSyncForward() bool {
+	return a.b.config.TxSyncForward
 }
 
 func (a *APIBackend) PublishTransactionWithReceipt(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {

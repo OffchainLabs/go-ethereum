@@ -79,7 +79,7 @@ var Defaults = Config{
 	EngineMaxReorgDepth:     32,
 	TxSyncDefaultTimeout:    20 * time.Second,
 	TxSyncMaxTimeout:        1 * time.Minute,
-	TxSyncViaPublisher:      false,
+	TxSyncForward:           false,
 	SlowBlockThreshold:      -1, // Disabled by default; set via --debug.logslowblock flag
 	RangeLimit:              0,
 }
@@ -229,8 +229,8 @@ type Config struct {
 	TxSyncDefaultTimeout time.Duration `toml:",omitempty"`
 	TxSyncMaxTimeout     time.Duration `toml:",omitempty"`
 
-	// Arbitrum: eth_sendRawTransactionSync goes through the node's transaction publisher
-	TxSyncViaPublisher bool `toml:",omitempty"`
+	// Arbitrum: forward eth_sendRawTransactionSync through the node's transaction publisher
+	TxSyncForward bool `toml:",omitempty"`
 
 	// RangeLimit restricts the maximum range (end - start) for range queries.
 	RangeLimit uint64 `toml:",omitempty"`

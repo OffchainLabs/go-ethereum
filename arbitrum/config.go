@@ -47,7 +47,7 @@ type Config struct {
 	// EIP-7966: eth_sendRawTransactionSync timeouts
 	TxSyncDefaultTimeout time.Duration `koanf:"tx-sync-default-timeout"`
 	TxSyncMaxTimeout     time.Duration `koanf:"tx-sync-max-timeout"`
-	TxSyncViaPublisher   bool          `koanf:"tx-sync-via-publisher"`
+	TxSyncForward        bool          `koanf:"tx-sync-forward"`
 }
 
 type BlockRedirectConfig struct {
@@ -94,7 +94,7 @@ func ConfigAddOptions(prefix string, f *flag.FlagSet) {
 	f.String(prefix+".block-redirects-list", DefaultConfig.BlockRedirectsList, "array of node configs to redirect block requests given as a json string. time duration should be supplied in number indicating nanoseconds")
 	f.Duration(prefix+".tx-sync-default-timeout", DefaultConfig.TxSyncDefaultTimeout, "default timeout for eth_sendRawTransactionSync")
 	f.Duration(prefix+".tx-sync-max-timeout", DefaultConfig.TxSyncMaxTimeout, "maximum allowed timeout for eth_sendRawTransactionSync ")
-	f.Bool(prefix+".tx-sync-via-publisher", DefaultConfig.TxSyncViaPublisher, "eth_sendRawTransactionSync goes through Nitro's publisher (forwarders and standby sequencers relay the active sequencer's receipt) instead of submitting and waiting locally")
+	f.Bool(prefix+".tx-sync-forward", DefaultConfig.TxSyncForward, "eth_sendRawTransactionSync goes through Nitro's transaction publisher: forwarders and standby sequencers forward it and relay the active sequencer's receipt, the active sequencer submits it locally and waits for the block")
 }
 
 const (
@@ -124,5 +124,5 @@ var DefaultConfig = Config{
 	// EIP-7966: eth_sendRawTransactionSync timeouts
 	TxSyncDefaultTimeout: ethconfig.Defaults.TxSyncDefaultTimeout,
 	TxSyncMaxTimeout:     ethconfig.Defaults.TxSyncMaxTimeout,
-	TxSyncViaPublisher:   ethconfig.Defaults.TxSyncViaPublisher,
+	TxSyncForward:        ethconfig.Defaults.TxSyncForward,
 }

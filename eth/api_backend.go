@@ -554,7 +554,7 @@ func (b *EthAPIBackend) RPCTxSyncMaxTimeout() time.Duration {
 	return b.eth.config.TxSyncMaxTimeout
 }
 
-func (b *EthAPIBackend) RPCTxSyncViaPublisher() bool {
+func (b *EthAPIBackend) RPCTxSyncForward() bool {
 	return false
 }
 
