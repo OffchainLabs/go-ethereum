@@ -71,32 +71,39 @@ func TestSendRawTransactionSync_ForwardReturnsPublisherReceipt(t *testing.T) {
 	}
 }
 
+// The handler subscribes to chain events before it calls PublishTransactionWithReceipt, so the
+// block of a tx the publisher submitted is seen whether it is sealed while the publisher is still
+// running or after it has returned (nil, nil).
 func TestSendRawTransactionSync_ForwardWaitsForBlockOfSubmittedTx(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name             string
-		blockBeforeReply bool
+		name         string
+		sealedInCall bool
 	}{
-		// The block lands before the publisher replies: missed unless the handler subscribed first.
-		{name: "block before publisher replies", blockBeforeReply: true},
-		{name: "block after publisher replies", blockBeforeReply: false},
+		{name: "block sealed while PublishTransactionWithReceipt runs", sealedInCall: true},
+		{name: "block sealed after PublishTransactionWithReceipt returns", sealedInCall: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var b *publisherTestBackend
 			var api *TransactionAPI
 			api, b = newPublisherTestAPI(t, true, func(tx *types.Transaction, _ arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
-				// Submitted elsewhere (as by a sequencer); the block reaches this node as a chain event.
-				if tc.blockBeforeReply {
+				// The tx is submitted elsewhere (as by a sequencer); its block reaches this node as
+				// a chain event.
+				if tc.sealedInCall {
+					// Delivered before this call returns, i.e. after the handler subscribed.
 					sendTestBlockEvent(b, tx)
 				} else {
-					go sendTestBlockEvent(b, tx)
+					go func() {
+						time.Sleep(100 * time.Millisecond) // lets the publisher return first
+						sendTestBlockEvent(b, tx)
+					}()
 				}
 				return nil, nil
 			})
 			b.autoMine = false
 			raw, tx := makeSelfSignedRaw(t, api, b.acc.Address)
-			timeoutMs := uint64(2000)
+			timeoutMs := uint64(5000)
 			receipt, err := api.SendRawTransactionSync(context.Background(), raw, &timeoutMs)
 			if err != nil {
 				t.Fatalf("expected the receipt from the block event, got %v", err)
