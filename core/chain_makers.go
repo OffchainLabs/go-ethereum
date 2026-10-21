@@ -543,7 +543,7 @@ func (cm *chainMaker) makeHeader(parent *types.Block, engine consensus.Engine) *
 		header.BlobGasUsed = new(uint64)
 		header.ParentBeaconRoot = new(common.Hash)
 	}
-	if cm.config.IsAmsterdam(header.Number, header.Time, prevArbosVersion) {
+	if cm.config.IsEIP7843(header.Number, header.Time, prevArbosVersion) {
 		var slot uint64
 		if parentHeader.SlotNumber != nil {
 			slot = *parentHeader.SlotNumber + 1

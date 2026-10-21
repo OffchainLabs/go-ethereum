@@ -42,6 +42,17 @@ func newArbitrumAmsterdamTestEVM(t *testing.T, arbosVersion uint64) (*EVM, *stat
 	if evm.chainRules.IsAmsterdam != wantAmsterdam {
 		t.Fatalf("unexpected Amsterdam rule at ArbOS %d: got %v, want %v", arbosVersion, evm.chainRules.IsAmsterdam, wantAmsterdam)
 	}
+	rules := evm.chainRules
+	if rules.IsEIP2780 || rules.IsEIP7843 || rules.IsEIP7928 || rules.IsEIP7976 || rules.IsEIP7981 || rules.IsEIP8037 || rules.IsEIP8038 || rules.IsEIP8282 {
+		t.Fatalf("Amsterdam EIPs that Arbitrum does not adopt are enabled at ArbOS %d: %+v", arbosVersion, rules)
+	}
+	wantTable := &osakaInstructionSet
+	if wantAmsterdam {
+		wantTable = &arbitrumAmsterdamInstructionSet
+	}
+	if evm.table != wantTable {
+		t.Fatalf("unexpected instruction set at ArbOS %d", arbosVersion)
+	}
 	return evm, stateDB
 }
 
@@ -52,13 +63,11 @@ type gasBreakdown struct {
 	storageRead   uint64
 	storageWrite  uint64
 	storageGrowth uint64
-	stateGas      uint64 // EIP-8037 state-creation side channel
 }
 
 func (g gasBreakdown) gasCosts() GasCosts {
 	return GasCosts{
 		ExecutionGas: g.computation + g.storageRead + g.storageWrite + g.storageGrowth,
-		StateGas:     g.stateGas,
 	}
 }
 
@@ -317,14 +326,15 @@ func TestArbitrumAmsterdamGasSuccess(t *testing.T) {
 		targetAddress   = common.Address{3}
 		slot            = common.Hash{4}
 	)
+	// Arbitrum chains do not adopt EIP-8037 and EIP-8038, so the successful
+	// path charges the same legacy gas and performs the same state reads on
+	// both sides of the Amsterdam boundary.
 	tests := []struct {
 		name      string
 		opcode    OpCode
 		setup     func(*stateReadRecordingStateDB, *Contract, *Stack)
-		pre       gasBreakdown
-		post      gasBreakdown
+		want      gasBreakdown
 		wantReads []stateRead
-		postReads []stateRead // overrides wantReads post-Amsterdam when set
 	}{
 		{
 			name:   "warm SSTORE creates slot",
@@ -334,14 +344,8 @@ func TestArbitrumAmsterdamGasSuccess(t *testing.T) {
 				stack.push(uint256.NewInt(1))
 				stack.push(new(uint256.Int).SetBytes(slot.Bytes()))
 			},
-			pre: gasBreakdown{
+			want: gasBreakdown{
 				storageGrowth: 20_000, // SstoreSetGasEIP2200
-			},
-			post: gasBreakdown{
-				// EIP-8037 moves slot creation to the state-gas side channel.
-				computation:  params.WarmStorageAccessAmsterdam,                    // 100
-				storageWrite: params.StorageWriteAmsterdam,                         // 10,000
-				stateGas:     params.StorageCreationSize * params.CostPerStateByte, // 97,920
 			},
 			wantReads: []stateRead{{method: "GetStateAndCommittedState", address: contractAddress}},
 		},
@@ -356,20 +360,12 @@ func TestArbitrumAmsterdamGasSuccess(t *testing.T) {
 				stack.push(new(uint256.Int).SetBytes(targetAddress.Bytes()))
 				stack.push(new(uint256.Int)) // Request no forwarded gas.
 			},
-			pre: gasBreakdown{
+			want: gasBreakdown{
 				computation: 9_000, // CallValueTransferGas
-			},
-			post: gasBreakdown{
-				computation: params.CallValueTransferAmsterdam, // 10,300
 			},
 			wantReads: []stateRead{
 				{method: "Empty", address: targetAddress},
 				{method: "GetCode", address: targetAddress},
-			},
-			// EIP-8037 checks delegation before the new-account state charge.
-			postReads: []stateRead{
-				{method: "GetCode", address: targetAddress},
-				{method: "Empty", address: targetAddress},
 			},
 		},
 		{
@@ -380,26 +376,14 @@ func TestArbitrumAmsterdamGasSuccess(t *testing.T) {
 				stack.push(new(uint256.Int).SetBytes(targetAddress.Bytes()))
 				stack.push(new(uint256.Int)) // Request no forwarded gas.
 			},
-			pre: gasBreakdown{
+			want: gasBreakdown{
 				computation:   9_000,  // CallValueTransferGas
 				storageRead:   2_500,  // ColdAccountAccessCostEIP2929 - WarmStorageReadCostEIP2929
 				storageGrowth: 25_000, // CallNewAccountGas
 			},
-			post: gasBreakdown{
-				// EIP-8038 drops CallNewAccountGas; the account-creation state
-				// gas is charged directly against the contract budget by the
-				// gas function and is not part of its returned cost.
-				computation: params.CallValueTransferAmsterdam,                                     // 10,300
-				storageRead: params.ColdAccountAccessAmsterdam - params.WarmStorageReadCostEIP2929, // 2,900
-			},
 			wantReads: []stateRead{
 				{method: "Empty", address: targetAddress},
 				{method: "GetCode", address: targetAddress},
-			},
-			// EIP-8037 checks delegation before the new-account state charge.
-			postReads: []stateRead{
-				{method: "GetCode", address: targetAddress},
-				{method: "Empty", address: targetAddress},
 			},
 		},
 		{
@@ -409,15 +393,9 @@ func TestArbitrumAmsterdamGasSuccess(t *testing.T) {
 				stateDB.AddBalance(contractAddress, uint256.NewInt(1), tracing.BalanceChangeUnspecified)
 				stack.push(new(uint256.Int).SetBytes(targetAddress.Bytes()))
 			},
-			pre: gasBreakdown{
+			want: gasBreakdown{
 				storageRead:   2_600,  // ColdAccountAccessCostEIP2929
 				storageGrowth: 25_000, // CreateBySelfdestructGas
-			},
-			post: gasBreakdown{
-				// EIP-8037 moves beneficiary creation to the state-gas side channel.
-				storageRead:  params.ColdAccountAccessAmsterdam,                    // 3,000
-				storageWrite: params.AccountWriteAmsterdam,                         // 8,000
-				stateGas:     params.AccountCreationSize * params.CostPerStateByte, // 183,600
 			},
 			wantReads: []stateRead{
 				{method: "Empty", address: targetAddress},
@@ -428,10 +406,9 @@ func TestArbitrumAmsterdamGasSuccess(t *testing.T) {
 	forks := []struct {
 		name         string
 		arbosVersion uint64
-		post         bool
 	}{
 		{name: "ArbOS 69", arbosVersion: params.ArbosVersion_Amsterdam - 1},
-		{name: "ArbOS 70", arbosVersion: params.ArbosVersion_Amsterdam, post: true},
+		{name: "ArbOS 70", arbosVersion: params.ArbosVersion_Amsterdam},
 	}
 
 	for _, test := range tests {
@@ -440,9 +417,6 @@ func TestArbitrumAmsterdamGasSuccess(t *testing.T) {
 				t.Run(fork.name, func(t *testing.T) {
 					evm, stateDB := newArbitrumAmsterdamTestEVM(t, fork.arbosVersion)
 					stateDB.CreateAccount(contractAddress)
-					// Large enough for the EIP-8037 account-creation state gas
-					// (183,600) that the CALL gas function charges directly
-					// against the contract budget.
 					contract := NewContract(caller, contractAddress, new(uint256.Int), NewGasBudget(300_000, 0), nil)
 					stack := newStackForTesting()
 					test.setup(stateDB, contract, stack)
@@ -452,18 +426,11 @@ func TestArbitrumAmsterdamGasSuccess(t *testing.T) {
 					if err != nil {
 						t.Fatalf("unexpected error: %v", err)
 					}
-					want, wantReads := test.pre, test.wantReads
-					if fork.post {
-						want = test.post
-						if test.postReads != nil {
-							wantReads = test.postReads
-						}
-					}
-					if wantGas := want.gasCosts(); gotGas != wantGas {
+					if wantGas := test.want.gasCosts(); gotGas != wantGas {
 						t.Fatalf("unexpected gas: got %v, want %v", gotGas, wantGas)
 					}
-					if !reflect.DeepEqual(stateDB.reads, wantReads) {
-						t.Fatalf("unexpected state reads: got %#v, want %#v", stateDB.reads, wantReads)
+					if !reflect.DeepEqual(stateDB.reads, test.wantReads) {
+						t.Fatalf("unexpected state reads: got %#v, want %#v", stateDB.reads, test.wantReads)
 					}
 				})
 			}
@@ -658,15 +625,14 @@ func TestArbitrumAmsterdamCallSuccess(t *testing.T) {
 		targetAddress   = common.Address{3}
 		slot            = common.Hash{}
 	)
-	// Large enough to cover EIP-8037 state gas spilling into regular gas when
-	// the call starts with an empty state-gas reservoir.
 	const gasLimit = uint64(200_000)
+	// Arbitrum chains do not adopt EIP-8037 and EIP-8038, so a successful call
+	// consumes the same legacy gas on both sides of the Amsterdam boundary.
 	tests := []struct {
 		name    string
 		code    []byte
 		prepare func(*stateReadRecordingStateDB)
-		pre     gasBreakdown
-		post    gasBreakdown
+		want    gasBreakdown
 		verify  func(*testing.T, *stateReadRecordingStateDB)
 	}{
 		{
@@ -680,15 +646,9 @@ func TestArbitrumAmsterdamCallSuccess(t *testing.T) {
 			prepare: func(stateDB *stateReadRecordingStateDB) {
 				stateDB.AddSlotToAccessList(contractAddress, slot)
 			},
-			pre: gasBreakdown{
+			want: gasBreakdown{
 				computation:   6,      // Two PUSH instructions at 3 gas each.
 				storageGrowth: 20_000, // SSTORE zero-to-nonzero cost.
-			},
-			post: gasBreakdown{
-				// EIP-8037 moves slot creation to the state-gas side channel.
-				computation:  6 + params.WarmStorageAccessAmsterdam,                // Two PUSH instructions at 3 gas each + warm slot access.
-				storageWrite: params.StorageWriteAmsterdam,                         // 10,000
-				stateGas:     params.StorageCreationSize * params.CostPerStateByte, // 97,920
 			},
 			verify: func(t *testing.T, stateDB *stateReadRecordingStateDB) {
 				if got := stateDB.GetState(contractAddress, slot); got != common.HexToHash("0x01") {
@@ -704,15 +664,10 @@ func TestArbitrumAmsterdamCallSuccess(t *testing.T) {
 				stateDB.AddBalance(targetAddress, uint256.NewInt(1), tracing.BalanceChangeUnspecified)
 				stateDB.AddAddressToAccessList(targetAddress)
 			},
-			pre: gasBreakdown{
+			want: gasBreakdown{
 				// Seven PUSHes (21) + warm CALL (100) + value transfer (9,000)
 				// - the unused CALL stipend returned by the empty callee (2,300).
 				computation: 6_821,
-			},
-			post: gasBreakdown{
-				// Seven PUSHes (21) + warm CALL (100) + value transfer (10,300)
-				// - the unused CALL stipend returned by the empty callee (2,300).
-				computation: 21 + 100 + params.CallValueTransferAmsterdam - params.CallStipend,
 			},
 		},
 		{
@@ -723,11 +678,7 @@ func TestArbitrumAmsterdamCallSuccess(t *testing.T) {
 				stateDB.AddBalance(targetAddress, uint256.NewInt(1), tracing.BalanceChangeUnspecified)
 				stateDB.AddAddressToAccessList(targetAddress)
 			},
-			pre: gasBreakdown{
-				computation:  103,   // PUSH (3) + warm part of SELFDESTRUCT (100).
-				storageWrite: 4_900, // Remaining SELFDESTRUCT base cost.
-			},
-			post: gasBreakdown{
+			want: gasBreakdown{
 				computation:  103,   // PUSH (3) + warm part of SELFDESTRUCT (100).
 				storageWrite: 4_900, // Remaining SELFDESTRUCT base cost.
 			},
@@ -736,10 +687,9 @@ func TestArbitrumAmsterdamCallSuccess(t *testing.T) {
 	forks := []struct {
 		name         string
 		arbosVersion uint64
-		post         bool
 	}{
 		{name: "ArbOS 69", arbosVersion: params.ArbosVersion_Amsterdam - 1},
-		{name: "ArbOS 70", arbosVersion: params.ArbosVersion_Amsterdam, post: true},
+		{name: "ArbOS 70", arbosVersion: params.ArbosVersion_Amsterdam},
 	}
 
 	for _, test := range tests {
@@ -757,15 +707,8 @@ func TestArbitrumAmsterdamCallSuccess(t *testing.T) {
 					if err != nil {
 						t.Fatalf("unexpected error: %v", err)
 					}
-					want := test.pre
-					if fork.post {
-						want = test.post
-					}
-					wantGas := want.gasCosts()
-					// State gas spills into regular gas since the call's state
-					// reservoir starts empty.
-					if wantLeft := gasLimit - wantGas.ExecutionGas - wantGas.StateGas; leftOverGas.ExecutionGas != wantLeft {
-						t.Fatalf("unexpected leftover gas: got %d, want %d", leftOverGas, wantLeft)
+					if wantLeft := gasLimit - test.want.gasCosts().ExecutionGas; leftOverGas.ExecutionGas != wantLeft || leftOverGas.StateGas != 0 {
+						t.Fatalf("unexpected leftover gas: got %v, want execution %d and no state gas", leftOverGas, wantLeft)
 					}
 					if test.verify != nil {
 						test.verify(t, stateDB)
