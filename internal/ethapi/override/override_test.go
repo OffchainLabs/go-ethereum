@@ -18,6 +18,7 @@ package override
 
 import (
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -39,6 +40,12 @@ func (p *precompileContract) Name() string {
 	panic("implement me")
 }
 
+type arbosPrecompileContract struct{ precompileContract }
+
+func (p *arbosPrecompileContract) RunAdvanced(input []byte, suppliedGas uint64, advancedInfo *vm.AdvancedPrecompileCall) ([]byte, vm.GasBudget, error) {
+	return nil, vm.GasBudget{}, nil
+}
+
 func TestStateOverrideMovePrecompile(t *testing.T) {
 	db := state.NewDatabase(triedb.NewDatabase(rawdb.NewMemoryDatabase(), nil), nil)
 	statedb, err := state.New(types.EmptyRootHash, db)
@@ -46,8 +53,9 @@ func TestStateOverrideMovePrecompile(t *testing.T) {
 		t.Fatalf("failed to create statedb: %v", err)
 	}
 	precompiles := map[common.Address]vm.PrecompiledContract{
-		common.BytesToAddress([]byte{0x1}): &precompileContract{},
-		common.BytesToAddress([]byte{0x2}): &precompileContract{},
+		common.BytesToAddress([]byte{0x1}):  &precompileContract{},
+		common.BytesToAddress([]byte{0x2}):  &precompileContract{},
+		common.BytesToAddress([]byte{0x64}): &arbosPrecompileContract{},
 	}
 	bytes2Addr := func(b []byte) *common.Address {
 		a := common.BytesToAddress(b)
@@ -56,7 +64,7 @@ func TestStateOverrideMovePrecompile(t *testing.T) {
 	var testSuite = []struct {
 		overrides           StateOverride
 		expectedPrecompiles map[common.Address]struct{}
-		fail                bool
+		wantErr             string
 	}{
 		{
 			overrides: StateOverride{
@@ -68,8 +76,7 @@ func TestStateOverrideMovePrecompile(t *testing.T) {
 					Code: hex2Bytes("0x00"),
 				},
 			},
-			// 0x2 has already been touched by the moveTo.
-			fail: true,
+			wantErr: "account 0x0000000000000000000000000000000000000002 is already overridden",
 		}, {
 			overrides: StateOverride{
 				common.BytesToAddress([]byte{0x1}): {
@@ -81,8 +88,7 @@ func TestStateOverrideMovePrecompile(t *testing.T) {
 					MovePrecompileTo: bytes2Addr([]byte{0xfe}),
 				},
 			},
-			// 0x3 is not a precompile.
-			fail: true,
+			wantErr: "account 0x0000000000000000000000000000000000000003 is not a precompile",
 		}, {
 			overrides: StateOverride{
 				common.BytesToAddress([]byte{0x1}): {
@@ -94,7 +100,14 @@ func TestStateOverrideMovePrecompile(t *testing.T) {
 					MovePrecompileTo: bytes2Addr([]byte{0xfe}),
 				},
 			},
-			expectedPrecompiles: map[common.Address]struct{}{common.BytesToAddress([]byte{0xfe}): {}, common.BytesToAddress([]byte{0xff}): {}},
+			expectedPrecompiles: map[common.Address]struct{}{common.BytesToAddress([]byte{0x64}): {}, common.BytesToAddress([]byte{0xfe}): {}, common.BytesToAddress([]byte{0xff}): {}},
+		}, {
+			overrides: StateOverride{
+				common.BytesToAddress([]byte{0x64}): {
+					MovePrecompileTo: bytes2Addr([]byte{0x11, 0x11}),
+				},
+			},
+			wantErr: "account 0x0000000000000000000000000000000000000064 is an ArbOS precompile and cannot be moved",
 		},
 	}
 
@@ -102,9 +115,11 @@ func TestStateOverrideMovePrecompile(t *testing.T) {
 		cpy := maps.Clone(precompiles)
 		// Apply overrides
 		err := tt.overrides.Apply(statedb, cpy)
-		if tt.fail {
+		if tt.wantErr != "" {
 			if err == nil {
-				t.Errorf("test %d: want error, have nothing", i)
+				t.Errorf("test %d: want error %q, have nothing", i, tt.wantErr)
+			} else if !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("test %d: want error %q, have %q", i, tt.wantErr, err)
 			}
 			continue
 		}
