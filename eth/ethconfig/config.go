@@ -229,7 +229,6 @@ type Config struct {
 	TxSyncDefaultTimeout time.Duration `toml:",omitempty"`
 	TxSyncMaxTimeout     time.Duration `toml:",omitempty"`
 
-	// Arbitrum: forward eth_sendRawTransactionSync through the node's transaction publisher
 	TxSyncForward bool `toml:",omitempty"`
 
 	// RangeLimit restricts the maximum range (end - start) for range queries.
