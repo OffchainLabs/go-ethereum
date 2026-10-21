@@ -2084,33 +2084,40 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 
 	timeout := txSyncTimeout(api.b, timeoutMs)
 
+	if api.b.RPCTxSyncForward() {
+		// Arbitrum: the publisher submits the tx and answers with its receipt, provisional as
+		// soon as the tx has executed on the live sequencer. It never leaves the receipt to
+		// this node.
+		if err := checkSubmittable(api.b, tx); err != nil {
+			return nil, err
+		}
+		receipt, err := api.b.SendTxSync(ctx, tx, arbitrum_types.PublishTxnRequestParams{
+			Timeout:  timeout,
+			WaitMode: arbitrum_types.WaitForExecution,
+		})
+		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+				// The publisher bounded its wait by the timeout and withdrew the tx.
+				return nil, &txSyncTimeoutError{
+					msg:  fmt.Sprintf("The transaction had not executed after %v and was withdrawn", timeout),
+					hash: tx.Hash(),
+				}
+			}
+			return nil, err
+		}
+		if receipt == nil {
+			return nil, errors.New("sequencer returned no receipt")
+		}
+		return receipt, nil
+	}
+
 	ch := make(chan core.ChainEvent, 128)
 	sub := api.b.SubscribeChainEvent(ch)
 	defer sub.Unsubscribe()
 
-	var hash common.Hash
-	if api.b.RPCTxSyncForward() {
-		// Arbitrum: hand the tx to the node's publisher. A forwarder or standby sequencer returns
-		// the active sequencer's receipt; the active sequencer submits it and returns no receipt.
-		if err := checkSubmittable(api.b, tx); err != nil {
-			return nil, err
-		}
-		receipt, err := api.b.SendTxSync(ctx, tx, arbitrum_types.PublishTxnRequestParams{Timeout: timeout})
-		if err != nil {
-			return nil, err
-		}
-		if receipt != nil {
-			return receipt, nil
-		}
-		// Submitted without a receipt (the active sequencer): wait for its block below, as after
-		// SubmitTransaction.
-		hash = tx.Hash()
-	} else {
-		var err error
-		hash, err = SubmitTransaction(ctx, api.b, tx)
-		if err != nil {
-			return nil, err
-		}
+	hash, err := SubmitTransaction(ctx, api.b, tx)
+	if err != nil {
+		return nil, err
 	}
 
 	receiptCtx, cancel := context.WithTimeout(ctx, timeout)
