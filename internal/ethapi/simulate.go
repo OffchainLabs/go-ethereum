@@ -443,7 +443,7 @@ func (sim *simulator) sanitizeCall(call *TransactionArgs, state vm.StateDB, head
 		call.Nonce = (*hexutil.Uint64)(&nonce)
 	}
 	// Let the call run wild unless explicitly specified.
-	remaining := gp.Available(sim.chainConfig.IsAmsterdam(header.Number, header.Time, types.DeserializeHeaderExtraInformation(header).ArbOSFormatVersion))
+	remaining := gp.Available(sim.chainConfig.IsEIP8037(header.Number, header.Time, types.DeserializeHeaderExtraInformation(header).ArbOSFormatVersion))
 	if call.Gas == nil {
 		call.Gas = (*hexutil.Uint64)(&remaining)
 	}

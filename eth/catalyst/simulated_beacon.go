@@ -215,7 +215,7 @@ func (c *SimulatedBeacon) sealBlock(withdrawals []*types.Withdrawal, timestamp u
 		Random:                random,
 		BeaconRoot:            &common.Hash{},
 	}
-	if c.eth.BlockChain().Config().IsAmsterdam(new(big.Int).Add(header.Number, big.NewInt(1)), timestamp, types.DeserializeHeaderExtraInformation(header).ArbOSFormatVersion) {
+	if c.eth.BlockChain().Config().IsEIP7843(new(big.Int).Add(header.Number, big.NewInt(1)), timestamp, types.DeserializeHeaderExtraInformation(header).ArbOSFormatVersion) {
 		slotNumber := uint64(0)
 		attribute.SlotNumber = &slotNumber
 	}

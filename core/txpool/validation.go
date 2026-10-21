@@ -93,7 +93,7 @@ func ValidateTransaction(tx *types.Transaction, head *types.Header, signer types
 	if !opts.Config.IsArbitrum() && rules.IsOsaka && !rules.IsAmsterdam && tx.Gas() > params.MaxTxGasRenamedForNitroMerges {
 		return fmt.Errorf("%w (cap: %d, tx: %d)", core.ErrGasLimitTooHigh, params.MaxTxGasRenamedForNitroMerges, tx.Gas())
 	}
-	if rules.IsAmsterdam && tx.Gas() > params.MaxTxTotalGas {
+	if rules.IsEIP8037 && tx.Gas() > params.MaxTxTotalGas {
 		return fmt.Errorf("%w (cap: %d, tx: %d)", core.ErrGasLimitTooHigh, params.MaxTxTotalGas, tx.Gas())
 	}
 	// Transactions can't be negative. This may never happen using RLP decoded
@@ -152,7 +152,7 @@ func ValidateTransaction(tx *types.Transaction, head *types.Header, signer types
 		}
 		// In Amsterdam, the transaction gas limit is allowed to exceed
 		// params.MaxTxGas, but the calldata floor cost is capped by it.
-		if !opts.Config.IsArbitrum() && rules.IsAmsterdam && max(intrGas, floorDataGas) > params.MaxTxGasRenamedForNitroMerges {
+		if rules.IsEIP8037 && max(intrGas, floorDataGas) > params.MaxTxGasRenamedForNitroMerges {
 			return fmt.Errorf("%w: intrinsic cost %v, floor: %v", core.ErrFloorDataGas, intrGas, floorDataGas)
 		}
 	}

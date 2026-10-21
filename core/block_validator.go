@@ -115,7 +115,7 @@ func (v *BlockValidator) ValidateBody(block *types.Block) error {
 	// Block access list hash must be present in header after the
 	// Amsterdam hard fork.
 	arbosVersion := types.DeserializeHeaderExtraInformation(block.Header()).ArbOSFormatVersion
-	if v.config.IsAmsterdam(block.Number(), block.Time(), arbosVersion) {
+	if v.config.IsEIP7928(block.Number(), block.Time(), arbosVersion) {
 		if block.Header().BlockAccessListHash == nil {
 			return errors.New("block access list hash not set in header")
 		}
@@ -182,7 +182,7 @@ func (v *BlockValidator) ValidateState(block *types.Block, statedb *state.StateD
 	}
 	// Verify Block-level accessList once Amsterdam is enabled
 	arbosVersion := types.DeserializeHeaderExtraInformation(block.Header()).ArbOSFormatVersion
-	if v.config.IsAmsterdam(block.Number(), block.Time(), arbosVersion) {
+	if v.config.IsEIP7928(block.Number(), block.Time(), arbosVersion) {
 		enc, local := res.encodedAccessList()
 		if enc == nil {
 			return errors.New("block access list is not available in amsterdam")

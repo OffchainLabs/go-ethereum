@@ -69,7 +69,7 @@ func supportsParallelExecution(block *types.Block, config *params.ChainConfig, w
 	// Disable the parallel execution if either the Amsterdam hasn't been
 	// activated, or the accessList is not accessible.
 	arbosVersion := types.DeserializeHeaderExtraInformation(block.Header()).ArbOSFormatVersion
-	return block.AccessList() != nil && config.IsAmsterdam(block.Number(), block.Time(), arbosVersion)
+	return block.AccessList() != nil && config.IsEIP7928(block.Number(), block.Time(), arbosVersion)
 }
 
 // txExecResult holds the per-transaction outcome of parallel execution.
