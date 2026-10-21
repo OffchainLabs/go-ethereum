@@ -94,7 +94,7 @@ func ConfigAddOptions(prefix string, f *flag.FlagSet) {
 	f.String(prefix+".block-redirects-list", DefaultConfig.BlockRedirectsList, "array of node configs to redirect block requests given as a json string. time duration should be supplied in number indicating nanoseconds")
 	f.Duration(prefix+".tx-sync-default-timeout", DefaultConfig.TxSyncDefaultTimeout, "default timeout for eth_sendRawTransactionSync")
 	f.Duration(prefix+".tx-sync-max-timeout", DefaultConfig.TxSyncMaxTimeout, "maximum allowed timeout for eth_sendRawTransactionSync ")
-	f.Bool(prefix+".tx-sync-forward", DefaultConfig.TxSyncForward, "eth_sendRawTransactionSync goes through Nitro's transaction publisher: forwarders and standby sequencers forward it and relay the active sequencer's receipt, the active sequencer submits it locally and waits for the block")
+	f.Bool(prefix+".tx-sync-forward", DefaultConfig.TxSyncForward, "forward eth_sendRawTransactionSync to live sequencer")
 }
 
 const (
