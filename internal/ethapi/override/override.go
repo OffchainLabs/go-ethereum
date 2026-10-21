@@ -84,6 +84,10 @@ func (diff *StateOverride) Apply(statedb *state.StateDB, precompiles vm.Precompi
 			if !isPrecompile {
 				return fmt.Errorf("account %s is not a precompile", addr.Hex())
 			}
+			// ArbOS precompiles refuse non-pure calls at any address but their own.
+			if _, isArbosPrecompile := p.(vm.AdvancedPrecompile); isArbosPrecompile {
+				return fmt.Errorf("account %s is an ArbOS precompile and cannot be moved", addr.Hex())
+			}
 			// Refuse to move a precompile to an address that has been
 			// or will be overridden.
 			if diff.has(*account.MovePrecompileTo) {
