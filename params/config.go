@@ -880,7 +880,9 @@ func (c *ChainConfig) IsBPO5(num *big.Int, time uint64) bool {
 // Arbitrum and are exposed through dedicated Rules fields, plus IsEIPxxxx
 // methods for the ones header-level code checks without a Rules value:
 // EIP-2780, EIP-7843, EIP-7928, EIP-7976, EIP-7981, EIP-8037, EIP-8038,
-// EIP-8282.
+// EIP-8282. EIP-7976 and EIP-7981 are the exception at the transaction level:
+// the chain owner enables them through ArbOwner, and the state transition sets
+// their Rules fields per transaction from the processing hook.
 func (c *ChainConfig) IsAmsterdam(num *big.Int, time uint64, currentArbosVersion uint64) bool {
 	if c.IsArbitrum() {
 		return currentArbosVersion >= ArbosVersion_Amsterdam
@@ -1505,7 +1507,9 @@ type Rules struct {
 	// IsEIP7843, IsEIP7928 and IsEIP8282 are permanent exclusions: Arbitrum
 	// has no beacon slot, does not build block-level access lists and has no
 	// builder requests. The others are gas schedule changes that Arbitrum
-	// chains may adopt later.
+	// chains may adopt later. Rules() leaves IsEIP7976 and IsEIP7981 false on
+	// Arbitrum; the state transition sets them per transaction when the
+	// processing hook reports that the chain owner enabled them.
 	//
 	// IsEIP8037 and IsEIP8038 are always equal: EIP-8038 lowers the legacy
 	// state-growth surcharges because EIP-8037 prices growth as state gas, so

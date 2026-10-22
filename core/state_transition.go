@@ -923,6 +923,10 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 		contractCreation = msg.To == nil
 		floorDataGas     uint64
 	)
+	if st.evm.ProcessingHook.IsCalldataPricingIncrease7976And7981Enabled() {
+		rules.IsEIP7976 = true
+		rules.IsEIP7981 = true
+	}
 	// Validate the message and pre-pay gas.
 	if err := st.preCheck(rules); err != nil {
 		return nil, err
