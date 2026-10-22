@@ -271,21 +271,19 @@ func (beacon *Beacon) verifyHeader(chain consensus.ChainHeaderReader, header, pa
 	}
 
 	// Verify the existence / non-existence of Amsterdam-specific header fields
-	amsterdam := chain.Config().IsAmsterdam(header.Number, header.Time, arbosVersion)
-	if amsterdam {
+	if chain.Config().IsEIP7928(header.Number, header.Time, arbosVersion) {
 		if header.BlockAccessListHash == nil {
 			return errors.New("header is missing block access list hash")
 		}
+	} else if header.BlockAccessListHash != nil {
+		return fmt.Errorf("invalid block access list hash: have %x, expected nil", *header.BlockAccessListHash)
+	}
+	if chain.Config().IsEIP7843(header.Number, header.Time, arbosVersion) {
 		if header.SlotNumber == nil {
 			return errors.New("header is missing slotNumber")
 		}
-	} else {
-		if header.BlockAccessListHash != nil {
-			return fmt.Errorf("invalid block access list hash: have %x, expected nil", *header.BlockAccessListHash)
-		}
-		if header.SlotNumber != nil {
-			return fmt.Errorf("invalid slotNumber: have %d, expected nil", *header.SlotNumber)
-		}
+	} else if header.SlotNumber != nil {
+		return fmt.Errorf("invalid slotNumber: have %d, expected nil", *header.SlotNumber)
 	}
 	return nil
 }

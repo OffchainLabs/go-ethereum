@@ -125,7 +125,7 @@ func TestFloorDataGas(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rules := params.Rules{IsAmsterdam: tt.amsterdam}
+			rules := params.Rules{IsAmsterdam: tt.amsterdam, IsEIP2780: tt.amsterdam, IsEIP7976: tt.amsterdam, IsEIP7981: tt.amsterdam}
 			got, err := FloorDataGas(rules, addr1, &addr1, new(uint256.Int), tt.data, tt.accessList)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
@@ -346,6 +346,9 @@ func TestIntrinsicGas(t *testing.T) {
 				IsIstanbul:  tt.isEIP2028,
 				IsShanghai:  tt.isEIP3860,
 				IsAmsterdam: tt.isAmsterdam,
+				IsEIP2780:   tt.isAmsterdam,
+				IsEIP7981:   tt.isAmsterdam,
+				IsEIP8038:   tt.isAmsterdam,
 			}
 			var to *common.Address
 			if !tt.creation {

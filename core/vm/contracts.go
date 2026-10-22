@@ -327,7 +327,7 @@ func RunPrecompiledContract(stateDB StateDB, p PrecompiledContract, address comm
 	}
 	// Touch the precompile for block-level accessList recording once Amsterdam
 	// fork is activated.
-	if rules.IsAmsterdam {
+	if rules.IsEIP7928 {
 		stateDB.Touch(address)
 	}
 	// Serve pure precompiles from the shared result cache if one is attached.

@@ -30,8 +30,10 @@ func LookupInstructionSet(rules params.Rules) (JumpTable, error) {
 		return newCancunInstructionSet(), errors.New("verkle-fork not defined yet")
 	case rules.IsBogota:
 		return newBogotaInstructionSet(), nil
-	case rules.IsAmsterdam:
+	case rules.IsAmsterdam && !rules.IsArbitrum:
 		return newAmsterdamInstructionSet(), nil
+	case rules.IsAmsterdam:
+		return newArbitrumAmsterdamInstructionSet(), nil
 	case rules.IsOsaka:
 		return newOsakaInstructionSet(), nil
 	case rules.IsPrague:

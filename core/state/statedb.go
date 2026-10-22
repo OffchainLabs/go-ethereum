@@ -1691,7 +1691,7 @@ func (s *StateDB) Prepare(rules params.Rules, sender, coinbase common.Address, d
 	// Reset transient storage at the beginning of transaction execution
 	s.transientStorage = newTransientStorage()
 
-	if rules.IsAmsterdam {
+	if rules.IsEIP7928 {
 		s.stateAccessList = bal.NewConstructionBlockAccessList()
 	}
 }
