@@ -2090,8 +2090,8 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 
 	var hash common.Hash
 	if api.b.RPCTxSyncForward() {
-		// Arbitrum: the publisher submits the tx and may return the receipt without the block
-		// reaching this node; otherwise wait for the block below.
+		// Arbitrum: hand the tx to the node's publisher. A forwarder or standby sequencer returns
+		// the active sequencer's receipt; the active sequencer submits it and returns no receipt.
 		if err := checkSubmittable(api.b, tx); err != nil {
 			return nil, err
 		}
@@ -2102,6 +2102,8 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 		if receipt != nil {
 			return receipt, nil
 		}
+		// Submitted without a receipt (the active sequencer): wait for its block below, as after
+		// SubmitTransaction.
 		hash = tx.Hash()
 	} else {
 		var err error
