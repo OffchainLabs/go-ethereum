@@ -65,7 +65,7 @@ func (a *APIBackend) RPCTxSyncForward() bool {
 }
 
 func (a *APIBackend) PublishTransactionWithReceipt(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
-	return a.b.arb.PublishTransactionWithReceipt(ctx, tx, params)
+	return a.b.EnqueueL2MessageWithReceipt(ctx, tx, params)
 }
 
 type errorFilteredFallbackClient struct {
