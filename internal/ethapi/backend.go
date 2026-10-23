@@ -62,8 +62,8 @@ type Backend interface {
 	UnprotectedAllowed() bool     // allows only for EIP155 transactions.
 	RPCTxSyncDefaultTimeout() time.Duration
 	RPCTxSyncMaxTimeout() time.Duration
-	// RPCTxSyncForward makes eth_sendRawTransactionSync call SendTxSync
-	// instead of SubmitTransaction.
+	// RPCTxSyncForward sends eth_sendRawTransactionSync through SendTxSync, so an Arbitrum node
+	// that forwards txs returns the sequencer's receipt instead of waiting for the block locally.
 	RPCTxSyncForward() bool
 	// SendTxSync submits tx and returns its receipt if it has one. (nil, nil)
 	// means tx was submitted but receipt was unavailable.
