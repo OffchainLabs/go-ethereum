@@ -65,8 +65,9 @@ type Backend interface {
 	// RPCTxSyncForward sends eth_sendRawTransactionSync through SendTxSync, so an Arbitrum node
 	// that forwards txs returns the sequencer's receipt instead of waiting for the block locally.
 	RPCTxSyncForward() bool
-	// SendTxSync submits tx and returns its receipt if it has one. (nil, nil)
-	// means tx was submitted but receipt was unavailable.
+	// SendTxSync submits tx and returns its receipt if it has one. (nil, nil) means tx was
+	// submitted but receipt was unavailable, as on the active sequencer, which submits tx
+	// locally; eth_sendRawTransactionSync then waits for the tx's block.
 	SendTxSync(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error)
 
 	// Blockchain API
