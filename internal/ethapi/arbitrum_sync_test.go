@@ -14,7 +14,7 @@ import (
 	"github.com/ethereum/go-ethereum/params"
 )
 
-// publisherTestBackend answers PublishTransactionWithReceipt through publish.
+// publisherTestBackend answers SendTxSync through publish.
 type publisherTestBackend struct {
 	*testBackend
 	forward bool
@@ -23,7 +23,7 @@ type publisherTestBackend struct {
 
 func (b *publisherTestBackend) RPCTxSyncForward() bool { return b.forward }
 
-func (b *publisherTestBackend) PublishTransactionWithReceipt(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
+func (b *publisherTestBackend) SendTxSync(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
 	return b.publish(tx, params)
 }
 
@@ -71,7 +71,7 @@ func TestSendRawTransactionSync_ForwardReturnsPublisherReceipt(t *testing.T) {
 	}
 }
 
-// The handler subscribes to chain events before it calls PublishTransactionWithReceipt, so the
+// The handler subscribes to chain events before it calls SendTxSync, so the
 // block of a tx the publisher submitted is seen whether it is sealed while the publisher is still
 // running or after it has returned (nil, nil).
 func TestSendRawTransactionSync_ForwardWaitsForBlockOfSubmittedTx(t *testing.T) {
@@ -80,8 +80,8 @@ func TestSendRawTransactionSync_ForwardWaitsForBlockOfSubmittedTx(t *testing.T) 
 		name         string
 		sealedInCall bool
 	}{
-		{name: "block sealed while PublishTransactionWithReceipt runs", sealedInCall: true},
-		{name: "block sealed after PublishTransactionWithReceipt returns", sealedInCall: false},
+		{name: "block sealed while SendTxSync runs", sealedInCall: true},
+		{name: "block sealed after SendTxSync returns", sealedInCall: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

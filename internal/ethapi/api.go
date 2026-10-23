@@ -2095,7 +2095,7 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 		if err := checkSubmittable(api.b, tx); err != nil {
 			return nil, err
 		}
-		receipt, err := api.b.PublishTransactionWithReceipt(ctx, tx, arbitrum_types.PublishTxnRequestParams{Timeout: timeout})
+		receipt, err := api.b.SendTxSync(ctx, tx, arbitrum_types.PublishTxnRequestParams{Timeout: timeout})
 		if err != nil {
 			return nil, err
 		}

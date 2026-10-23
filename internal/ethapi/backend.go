@@ -62,12 +62,12 @@ type Backend interface {
 	UnprotectedAllowed() bool     // allows only for EIP155 transactions.
 	RPCTxSyncDefaultTimeout() time.Duration
 	RPCTxSyncMaxTimeout() time.Duration
-	// RPCTxSyncForward makes eth_sendRawTransactionSync call PublishTransactionWithReceipt
+	// RPCTxSyncForward makes eth_sendRawTransactionSync call SendTxSync
 	// instead of SubmitTransaction.
 	RPCTxSyncForward() bool
-	// PublishTransactionWithReceipt submits tx and returns its receipt if it has one. (nil, nil)
+	// SendTxSync submits tx and returns its receipt if it has one. (nil, nil)
 	// means tx was submitted but receipt was unavailable.
-	PublishTransactionWithReceipt(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error)
+	SendTxSync(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error)
 
 	// Blockchain API
 	SetHead(number uint64) error

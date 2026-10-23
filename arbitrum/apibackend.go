@@ -64,7 +64,7 @@ func (a *APIBackend) RPCTxSyncForward() bool {
 	return a.b.config.TxSyncForward
 }
 
-func (a *APIBackend) PublishTransactionWithReceipt(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
+func (a *APIBackend) SendTxSync(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
 	return a.b.EnqueueL2MessageWithReceipt(ctx, tx, params)
 }
 
