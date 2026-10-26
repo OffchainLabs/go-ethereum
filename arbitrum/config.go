@@ -47,6 +47,7 @@ type Config struct {
 	// EIP-7966: eth_sendRawTransactionSync timeouts
 	TxSyncDefaultTimeout time.Duration `koanf:"tx-sync-default-timeout"`
 	TxSyncMaxTimeout     time.Duration `koanf:"tx-sync-max-timeout"`
+	TxSyncForward        bool          `koanf:"tx-sync-forward"`
 }
 
 type BlockRedirectConfig struct {
@@ -93,6 +94,7 @@ func ConfigAddOptions(prefix string, f *flag.FlagSet) {
 	f.String(prefix+".block-redirects-list", DefaultConfig.BlockRedirectsList, "array of node configs to redirect block requests given as a json string. time duration should be supplied in number indicating nanoseconds")
 	f.Duration(prefix+".tx-sync-default-timeout", DefaultConfig.TxSyncDefaultTimeout, "default timeout for eth_sendRawTransactionSync")
 	f.Duration(prefix+".tx-sync-max-timeout", DefaultConfig.TxSyncMaxTimeout, "maximum allowed timeout for eth_sendRawTransactionSync ")
+	f.Bool(prefix+".tx-sync-forward", DefaultConfig.TxSyncForward, "forward eth_sendRawTransactionSync to live sequencer")
 }
 
 const (
@@ -122,4 +124,5 @@ var DefaultConfig = Config{
 	// EIP-7966: eth_sendRawTransactionSync timeouts
 	TxSyncDefaultTimeout: ethconfig.Defaults.TxSyncDefaultTimeout,
 	TxSyncMaxTimeout:     ethconfig.Defaults.TxSyncMaxTimeout,
+	TxSyncForward:        ethconfig.Defaults.TxSyncForward,
 }

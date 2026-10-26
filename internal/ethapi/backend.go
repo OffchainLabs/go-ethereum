@@ -24,6 +24,7 @@ import (
 
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts"
+	"github.com/ethereum/go-ethereum/arbitrum_types"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/consensus"
 	"github.com/ethereum/go-ethereum/core"
@@ -61,6 +62,13 @@ type Backend interface {
 	UnprotectedAllowed() bool     // allows only for EIP155 transactions.
 	RPCTxSyncDefaultTimeout() time.Duration
 	RPCTxSyncMaxTimeout() time.Duration
+	// RPCTxSyncForward sends eth_sendRawTransactionSync through SendTxSync, so an Arbitrum node
+	// that forwards txs returns the sequencer's receipt instead of waiting for the block locally.
+	RPCTxSyncForward() bool
+	// SendTxSync submits tx and returns its receipt if it has one. (nil, nil) means tx was
+	// submitted but receipt was unavailable, as on the active sequencer, which submits tx
+	// locally; eth_sendRawTransactionSync then waits for the tx's block.
+	SendTxSync(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error)
 
 	// Blockchain API
 	SetHead(number uint64) error

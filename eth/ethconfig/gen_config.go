@@ -72,6 +72,7 @@ func (c Config) MarshalTOML() (interface{}, error) {
 		OverrideUBT             *uint64       `toml:",omitempty"`
 		TxSyncDefaultTimeout    time.Duration `toml:",omitempty"`
 		TxSyncMaxTimeout        time.Duration `toml:",omitempty"`
+		TxSyncForward           bool          `toml:",omitempty"`
 		RangeLimit              uint64        `toml:",omitempty"`
 	}
 	var enc Config
@@ -130,6 +131,7 @@ func (c Config) MarshalTOML() (interface{}, error) {
 	enc.OverrideUBT = c.OverrideUBT
 	enc.TxSyncDefaultTimeout = c.TxSyncDefaultTimeout
 	enc.TxSyncMaxTimeout = c.TxSyncMaxTimeout
+	enc.TxSyncForward = c.TxSyncForward
 	enc.RangeLimit = c.RangeLimit
 	return &enc, nil
 }
@@ -192,6 +194,7 @@ func (c *Config) UnmarshalTOML(unmarshal func(interface{}) error) error {
 		OverrideUBT             *uint64        `toml:",omitempty"`
 		TxSyncDefaultTimeout    *time.Duration `toml:",omitempty"`
 		TxSyncMaxTimeout        *time.Duration `toml:",omitempty"`
+		TxSyncForward           *bool          `toml:",omitempty"`
 		RangeLimit              *uint64        `toml:",omitempty"`
 	}
 	var dec Config
@@ -362,6 +365,9 @@ func (c *Config) UnmarshalTOML(unmarshal func(interface{}) error) error {
 	}
 	if dec.TxSyncMaxTimeout != nil {
 		c.TxSyncMaxTimeout = *dec.TxSyncMaxTimeout
+	}
+	if dec.TxSyncForward != nil {
+		c.TxSyncForward = *dec.TxSyncForward
 	}
 	if dec.RangeLimit != nil {
 		c.RangeLimit = *dec.RangeLimit
