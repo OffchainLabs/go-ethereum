@@ -101,7 +101,7 @@ func copyLog(l *types.Log) *types.Log {
 	}
 	cp := *l
 	if l.Topics != nil {
-		cp.Topics = append([]common.Hash(nil), l.Topics...)
+		cp.Topics = append([]common.Hash{}, l.Topics...)
 	}
 	if l.Data != nil {
 		cp.Data = append([]byte(nil), l.Data...)
