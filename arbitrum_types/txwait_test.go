@@ -1,6 +1,8 @@
 package arbitrum_types
 
 import (
+	"bytes"
+	"encoding/json"
 	"math/big"
 	"testing"
 
@@ -20,7 +22,7 @@ func TestSnapshotIsolatesLiveBlockState(t *testing.T) {
 			Address: common.HexToAddress("0x02"),
 			Topics:  []common.Hash{common.HexToHash("0x03")},
 			Data:    []byte{1, 2, 3},
-		}, nil},
+		}, nil, {Topics: []common.Hash{}}}, // a LOG0: the EVM gives it an empty topic list
 	}
 	snap := TxExecution{Header: liveHeader, Receipt: live}.Snapshot()
 	cp := snap.Receipt
@@ -49,6 +51,14 @@ func TestSnapshotIsolatesLiveBlockState(t *testing.T) {
 	}
 	if cp.GasUsed != 21 || cp.GasUsedForL1 != 3 || cp.Logs[1] != nil {
 		t.Errorf("copied fields = %+v, want the originals", cp)
+	}
+	// Clients reject a log whose topics encode as null.
+	enc, err := json.Marshal(cp.Logs[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(enc, []byte(`"topics":[]`)) {
+		t.Errorf("copied LOG0 encodes as %s, want \"topics\":[]", enc)
 	}
 	if snap.Header.GasUsed != 21 || snap.Header.Root != (common.Hash{}) || snap.Header.Number.Int64() != 5 {
 		t.Errorf("snapshot header = %+v, want the values before the block was finished", snap.Header)
