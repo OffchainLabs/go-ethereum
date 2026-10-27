@@ -43,7 +43,10 @@ func SubmitConditionalTransaction(ctx context.Context, b *APIBackend, tx *types.
 		// Ensure only eip155 signed transactions are submitted if EIP155Required is set.
 		return common.Hash{}, errors.New("only replay-protected (EIP-155) transactions allowed over RPC")
 	}
-	if err := b.SendConditionalTx(ctx, tx, options); err != nil {
+	if _, err := b.PublishTransaction(ctx, tx, arbitrum_types.PublishTxnRequestParams{
+		WaitMode:    arbitrum_types.WaitForCompletion,
+		Conditional: options,
+	}); err != nil {
 		return common.Hash{}, err
 	}
 	// Print a log with full tx details for manual investigations and interventions

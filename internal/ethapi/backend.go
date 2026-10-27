@@ -62,12 +62,6 @@ type Backend interface {
 	UnprotectedAllowed() bool     // allows only for EIP155 transactions.
 	RPCTxSyncDefaultTimeout() time.Duration
 	RPCTxSyncMaxTimeout() time.Duration
-	// RPCTxSyncForward sends eth_sendRawTransactionSync through SendTxSync, so an Arbitrum node
-	// that forwards txs returns the sequencer's receipt instead of waiting for the block locally.
-	RPCTxSyncForward() bool
-	// SendTxSync submits tx and returns its receipt at the point params.WaitMode asks for,
-	// or the error that ended the submission; never (nil, nil).
-	SendTxSync(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error)
 
 	// Blockchain API
 	SetHead(number uint64) error
@@ -116,6 +110,17 @@ type Backend interface {
 
 	CurrentView() *filtermaps.ChainView
 	NewMatcherBackend() filtermaps.MatcherBackend
+}
+
+// TxPublisher is the Arbitrum backend's view of a transaction submission. SendRawTransactionSync
+// asserts its Backend to it and, when RPCTxSyncForward is on, lets the publisher answer with the
+// receipt instead of submitting through SendTx and waiting for the block locally.
+type TxPublisher interface {
+	RPCTxSyncForward() bool
+	// PublishTransaction submits tx and returns at the point params.WaitMode asks for, with
+	// the provisional receipt in WaitForExecution (never (nil, nil)) and with no receipt in
+	// WaitForCompletion.
+	PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error)
 }
 
 func GetAPIs(apiBackend Backend) []rpc.API {

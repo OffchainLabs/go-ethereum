@@ -13,16 +13,18 @@ import (
 	"github.com/ethereum/go-ethereum/params"
 )
 
-// publisherTestBackend answers SendTxSync through publish.
+// publisherTestBackend implements TxPublisher on top of testBackend, answering through publish.
 type publisherTestBackend struct {
 	*testBackend
 	forward bool
 	publish func(tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error)
 }
 
+var _ TxPublisher = (*publisherTestBackend)(nil)
+
 func (b *publisherTestBackend) RPCTxSyncForward() bool { return b.forward }
 
-func (b *publisherTestBackend) SendTxSync(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
+func (b *publisherTestBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
 	return b.publish(tx, params)
 }
 

@@ -111,14 +111,8 @@ func (b *Backend) ResetWithGenesisBlock(gb *types.Block) {
 	b.arb.BlockChain().ResetWithGenesisBlock(gb)
 }
 
-// EnqueueL2Message and EnqueueL2MessageWithReceipt are the two ways RPC transactions enter
-// Nitro; logic added to one belongs in the other.
-func (b *Backend) EnqueueL2Message(ctx context.Context, tx *types.Transaction, options *arbitrum_types.ConditionalOptions) error {
-	return b.arb.PublishTransaction(ctx, tx, options)
-}
-
-func (b *Backend) EnqueueL2MessageWithReceipt(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
-	return b.arb.PublishTransactionWithReceipt(ctx, tx, params)
+func (b *Backend) PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
+	return b.arb.PublishTransaction(ctx, tx, params)
 }
 
 func (b *Backend) SubscribeNewTxsEvent(ch chan<- core.NewTxsEvent) event.Subscription {

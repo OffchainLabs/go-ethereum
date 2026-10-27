@@ -1955,22 +1955,28 @@ func SubmitTransaction(ctx context.Context, b Backend, tx *types.Transaction) (c
 	if err := b.SendTx(ctx, tx); err != nil {
 		return common.Hash{}, err
 	}
-	// Print a log with full tx details for manual investigations and interventions
+	if err := logSubmitted(b, tx); err != nil {
+		return common.Hash{}, err
+	}
+	return tx.Hash(), nil
+}
+
+// logSubmitted prints a log with full tx details for manual investigations and interventions.
+func logSubmitted(b Backend, tx *types.Transaction) error {
 	head := b.CurrentBlock()
 	arbosVersion := types.DeserializeHeaderExtraInformation(head).ArbOSFormatVersion
 	signer := types.MakeSigner(b.ChainConfig(), head.Number, head.Time, arbosVersion)
 	from, err := types.Sender(signer, tx)
 	if err != nil {
-		return common.Hash{}, err
+		return err
 	}
-
 	if tx.To() == nil {
 		addr := crypto.CreateAddress(from, tx.Nonce())
 		log.Info("Submitted contract creation", "hash", tx.Hash().Hex(), "from", from, "nonce", tx.Nonce(), "contract", addr.Hex(), "value", tx.Value())
 	} else {
 		log.Info("Submitted transaction", "hash", tx.Hash().Hex(), "from", from, "nonce", tx.Nonce(), "recipient", tx.To(), "value", tx.Value())
 	}
-	return tx.Hash(), nil
+	return nil
 }
 
 // SendTransaction creates a transaction for the given argument, sign it and submit it to the
@@ -2084,14 +2090,14 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 
 	timeout := txSyncTimeout(api.b, timeoutMs)
 
-	if api.b.RPCTxSyncForward() {
+	if publisher, ok := api.b.(TxPublisher); ok && publisher.RPCTxSyncForward() {
 		// Arbitrum: the publisher submits the tx and answers with its receipt, provisional as
 		// soon as the tx has executed on the live sequencer. It never leaves the receipt to
 		// this node.
 		if err := checkSubmittable(api.b, tx); err != nil {
 			return nil, err
 		}
-		receipt, err := api.b.SendTxSync(ctx, tx, arbitrum_types.PublishTxnRequestParams{
+		receipt, err := publisher.PublishTransaction(ctx, tx, arbitrum_types.PublishTxnRequestParams{
 			Timeout:  timeout,
 			WaitMode: arbitrum_types.WaitForExecution,
 		})
@@ -2107,6 +2113,9 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 		}
 		if receipt == nil {
 			return nil, errors.New("sequencer returned no receipt")
+		}
+		if err := logSubmitted(api.b, tx); err != nil {
+			return nil, err
 		}
 		return receipt, nil
 	}

@@ -43,6 +43,9 @@ var (
 	recreatedStatesDereferencedCounter = metrics.NewRegisteredCounter("arb/apibackend/states/recreated/dereferenced", nil)
 )
 
+// APIBackend answers eth_sendRawTransactionSync through PublishTransaction when tx-sync-forward is on.
+var _ ethapi.TxPublisher = (*APIBackend)(nil)
+
 type APIBackend struct {
 	b *Backend
 
@@ -64,8 +67,10 @@ func (a *APIBackend) RPCTxSyncForward() bool {
 	return a.b.config.TxSyncForward
 }
 
-func (a *APIBackend) SendTxSync(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
-	return a.b.EnqueueL2MessageWithReceipt(ctx, tx, params)
+// PublishTransaction is the one way RPC transactions enter Nitro; SendTx and
+// SubmitConditionalTransaction are its completion-mode callers.
+func (a *APIBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
+	return a.b.PublishTransaction(ctx, tx, params)
 }
 
 type errorFilteredFallbackClient struct {
@@ -765,11 +770,10 @@ func (a *APIBackend) SubscribeChainHeadEvent(ch chan<- core.ChainHeadEvent) even
 
 // Transaction pool API
 func (a *APIBackend) SendTx(ctx context.Context, signedTx *types.Transaction) error {
-	return a.b.EnqueueL2Message(ctx, signedTx, nil)
-}
-
-func (a *APIBackend) SendConditionalTx(ctx context.Context, signedTx *types.Transaction, options *arbitrum_types.ConditionalOptions) error {
-	return a.b.EnqueueL2Message(ctx, signedTx, options)
+	_, err := a.PublishTransaction(ctx, signedTx, arbitrum_types.PublishTxnRequestParams{
+		WaitMode: arbitrum_types.WaitForCompletion,
+	})
+	return err
 }
 
 func (a *APIBackend) GetCanonicalTransaction(txHash common.Hash) (bool, *types.Transaction, common.Hash, uint64, uint64) {
