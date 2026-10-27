@@ -9,9 +9,8 @@ type PublishTxnRequestParams struct {
 	// tx is withdrawn when it expires. Zero means no request bound, the publisher's own queue
 	// limits still apply.
 	Timeout time.Duration
-	// WaitMode is the point at which the publisher answers: WaitForCompletion once the tx is
-	// in a committed block or finally rejected, with no receipt; WaitForExecution as soon as
-	// the tx has executed, with its provisional receipt.
+	// WaitMode is the point at which the publisher answers, and whether it answers with a
+	// receipt; see TxWaitMode.
 	WaitMode TxWaitMode
 	// Conditional holds the eth_sendRawTransactionConditional options, nil for a plain tx.
 	Conditional *ConditionalOptions

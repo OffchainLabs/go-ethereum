@@ -2102,13 +2102,6 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 			WaitMode: arbitrum_types.WaitForExecution,
 		})
 		if err != nil {
-			if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-				// The publisher bounded its wait by the timeout and withdrew the tx.
-				return nil, &txSyncTimeoutError{
-					msg:  fmt.Sprintf("The transaction had not executed after %v and was withdrawn", timeout),
-					hash: tx.Hash(),
-				}
-			}
 			return nil, err
 		}
 		if receipt == nil {
