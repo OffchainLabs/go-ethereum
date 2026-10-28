@@ -44,7 +44,7 @@ func SubmitConditionalTransaction(ctx context.Context, b *APIBackend, tx *types.
 		return common.Hash{}, errors.New("only replay-protected (EIP-155) transactions allowed over RPC")
 	}
 	if _, err := b.PublishTransaction(ctx, tx, arbitrum_types.PublishTxnRequestParams{
-		WaitMode:    arbitrum_types.WaitForCompletion,
+		WaitMode:    arbitrum_types.NoReceiptAtCompletion,
 		Conditional: options,
 	}); err != nil {
 		return common.Hash{}, err

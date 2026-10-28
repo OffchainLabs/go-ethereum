@@ -2099,7 +2099,7 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 		}
 		receipt, err := publisher.PublishTransaction(ctx, tx, arbitrum_types.PublishTxnRequestParams{
 			Timeout:  timeout,
-			WaitMode: arbitrum_types.WaitForExecution,
+			WaitMode: arbitrum_types.ProvisionalReceiptAtExecution,
 		})
 		if err != nil {
 			return nil, err

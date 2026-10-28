@@ -67,7 +67,7 @@ func TestSendRawTransactionSync_ForwardReturnsPublisherReceipt(t *testing.T) {
 	if gotParams.Timeout != 1234*time.Millisecond {
 		t.Fatalf("publisher got timeout %v, want 1.234s", gotParams.Timeout)
 	}
-	if gotParams.WaitMode != arbitrum_types.WaitForExecution {
+	if gotParams.WaitMode != arbitrum_types.ProvisionalReceiptAtExecution {
 		t.Fatalf("publisher got wait mode %v, want execution", gotParams.WaitMode)
 	}
 	if b.sentTx != nil {

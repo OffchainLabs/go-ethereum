@@ -771,7 +771,7 @@ func (a *APIBackend) SubscribeChainHeadEvent(ch chan<- core.ChainHeadEvent) even
 // Transaction pool API
 func (a *APIBackend) SendTx(ctx context.Context, signedTx *types.Transaction) error {
 	_, err := a.PublishTransaction(ctx, signedTx, arbitrum_types.PublishTxnRequestParams{
-		WaitMode: arbitrum_types.WaitForCompletion,
+		WaitMode: arbitrum_types.NoReceiptAtCompletion,
 	})
 	return err
 }
