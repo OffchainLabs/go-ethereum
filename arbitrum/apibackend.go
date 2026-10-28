@@ -69,7 +69,7 @@ func (a *APIBackend) RPCTxSyncForward() bool {
 
 // PublishTransaction is the one way RPC transactions enter Nitro; SendTx and
 // SubmitConditionalTransaction are its WaitSealed callers.
-func (a *APIBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, submission arbitrum_types.TxSubmission) (map[string]interface{}, error) {
+func (a *APIBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, submission arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
 	return a.b.PublishTransaction(ctx, tx, submission)
 }
 

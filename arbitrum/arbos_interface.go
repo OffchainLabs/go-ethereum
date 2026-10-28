@@ -11,7 +11,7 @@ import (
 type ArbInterface interface {
 	// PublishTransaction submits tx and answers at the point submission.AnswerAt() names, with
 	// a receipt exactly for arbitrum_types.Sync.
-	PublishTransaction(ctx context.Context, tx *types.Transaction, submission arbitrum_types.TxSubmission) (map[string]interface{}, error)
+	PublishTransaction(ctx context.Context, tx *types.Transaction, submission arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error)
 	BlockChain() *core.BlockChain
 	ArbNode() interface{}
 }

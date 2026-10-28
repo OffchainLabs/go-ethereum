@@ -17,18 +17,18 @@ import (
 type publisherTestBackend struct {
 	*testBackend
 	forward bool
-	publish func(tx *types.Transaction, submission arbitrum_types.TxSubmission) (map[string]interface{}, error)
+	publish func(tx *types.Transaction, submission arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error)
 }
 
 var _ TxPublisher = (*publisherTestBackend)(nil)
 
 func (b *publisherTestBackend) RPCTxSyncForward() bool { return b.forward }
 
-func (b *publisherTestBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, submission arbitrum_types.TxSubmission) (map[string]interface{}, error) {
+func (b *publisherTestBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, submission arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
 	return b.publish(tx, submission)
 }
 
-func newPublisherTestAPI(t *testing.T, forward bool, publish func(*types.Transaction, arbitrum_types.TxSubmission) (map[string]interface{}, error)) (*TransactionAPI, *publisherTestBackend) {
+func newPublisherTestAPI(t *testing.T, forward bool, publish func(*types.Transaction, arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error)) (*TransactionAPI, *publisherTestBackend) {
 	genesis := &core.Genesis{Config: params.TestChainConfig, Alloc: types.GenesisAlloc{}}
 	b := &publisherTestBackend{testBackend: newTestBackend(t, 0, genesis, ethash.NewFaker(), nil), forward: forward, publish: publish}
 	b.autoMine = true
@@ -37,7 +37,7 @@ func newPublisherTestAPI(t *testing.T, forward bool, publish func(*types.Transac
 
 func TestSendRawTransactionSync_ForwardOffSubmitsLocally(t *testing.T) {
 	t.Parallel()
-	api, b := newPublisherTestAPI(t, false, func(*types.Transaction, arbitrum_types.TxSubmission) (map[string]interface{}, error) {
+	api, b := newPublisherTestAPI(t, false, func(*types.Transaction, arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
 		t.Error("publisher called with tx-sync-forward off")
 		return nil, nil
 	})
@@ -53,8 +53,8 @@ func TestSendRawTransactionSync_ForwardOffSubmitsLocally(t *testing.T) {
 
 func TestSendRawTransactionSync_ForwardReturnsPublisherReceipt(t *testing.T) {
 	t.Parallel()
-	var gotSubmission arbitrum_types.TxSubmission
-	api, b := newPublisherTestAPI(t, true, func(tx *types.Transaction, submission arbitrum_types.TxSubmission) (map[string]interface{}, error) {
+	var gotSubmission arbitrum_types.PublishTxnRequestParams
+	api, b := newPublisherTestAPI(t, true, func(tx *types.Transaction, submission arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
 		gotSubmission = submission
 		return map[string]interface{}{"transactionHash": tx.Hash()}, nil
 	})
@@ -75,7 +75,7 @@ func TestSendRawTransactionSync_ForwardReturnsPublisherReceipt(t *testing.T) {
 // With forwarding on there is no local wait: a publisher that answers (nil, nil) is an error.
 func TestSendRawTransactionSync_ForwardRejectsMissingReceipt(t *testing.T) {
 	t.Parallel()
-	api, b := newPublisherTestAPI(t, true, func(*types.Transaction, arbitrum_types.TxSubmission) (map[string]interface{}, error) {
+	api, b := newPublisherTestAPI(t, true, func(*types.Transaction, arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
 		return nil, nil
 	})
 	raw, _ := makeSelfSignedRaw(t, api, b.acc.Address)
@@ -91,7 +91,7 @@ func TestSendRawTransactionSync_ForwardRejectsMissingReceipt(t *testing.T) {
 func TestSendRawTransactionSync_ForwardReturnsPublisherError(t *testing.T) {
 	t.Parallel()
 	publishErr := errors.New("relayed")
-	api, b := newPublisherTestAPI(t, true, func(*types.Transaction, arbitrum_types.TxSubmission) (map[string]interface{}, error) {
+	api, b := newPublisherTestAPI(t, true, func(*types.Transaction, arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
 		return nil, publishErr
 	})
 	raw, _ := makeSelfSignedRaw(t, api, b.acc.Address)

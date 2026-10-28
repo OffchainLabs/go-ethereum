@@ -2,10 +2,11 @@ package arbitrum_types
 
 import "time"
 
-// TxSubmission is the closed set of ways to submit a transaction to the sequencer. A kind says
-// when the submitter is answered; only Sync answers with a receipt, and only Sync has a timeout.
+// PublishTxnRequestParams is the closed set of ways to submit a transaction to the sequencer. A
+// kind says when the submitter is answered; only Sync answers with a receipt, and only Sync has a
+// timeout.
 // Conditional options travel on the kinds that eth_sendRawTransactionConditional can express.
-type TxSubmission interface {
+type PublishTxnRequestParams interface {
 	// AnswerAt is the point at which the sequencer answers the submitter. At AnswerAtExecution
 	// the block builder puts the execution snapshot on the result channel; otherwise nothing is
 	// put there before the terminal result.
