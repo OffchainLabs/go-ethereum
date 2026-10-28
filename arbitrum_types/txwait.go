@@ -13,15 +13,12 @@ const (
 	// here. The block is not finished at that point and can still fail, so the receipt carries
 	// no block fields.
 	ProvisionalReceiptAtExecution
-	// FinalReceiptAtCompletion returns as NoReceiptAtCompletion does, with the final receipt
-	// the chain holds by then.
-	FinalReceiptAtCompletion
 )
 
 // ReturnsReceipt says whether a submission in this mode answers with a receipt.
 func (m TxWaitMode) ReturnsReceipt() bool {
 	switch m {
-	case ProvisionalReceiptAtExecution, FinalReceiptAtCompletion:
+	case ProvisionalReceiptAtExecution:
 		return true
 	default:
 		return false
@@ -34,8 +31,6 @@ func (m TxWaitMode) String() string {
 		return "no receipt at completion"
 	case ProvisionalReceiptAtExecution:
 		return "provisional receipt at execution"
-	case FinalReceiptAtCompletion:
-		return "final receipt at completion"
 	default:
 		return "unknown"
 	}
