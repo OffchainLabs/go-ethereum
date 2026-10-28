@@ -68,9 +68,9 @@ func (a *APIBackend) RPCTxSyncForward() bool {
 }
 
 // PublishTransaction is the one way RPC transactions enter Nitro; SendTx and
-// SubmitConditionalTransaction are its completion-mode callers.
-func (a *APIBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
-	return a.b.PublishTransaction(ctx, tx, params)
+// SubmitConditionalTransaction are its WaitSealed callers.
+func (a *APIBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, submission arbitrum_types.TxSubmission) (map[string]interface{}, error) {
+	return a.b.PublishTransaction(ctx, tx, submission)
 }
 
 type errorFilteredFallbackClient struct {
@@ -770,9 +770,7 @@ func (a *APIBackend) SubscribeChainHeadEvent(ch chan<- core.ChainHeadEvent) even
 
 // Transaction pool API
 func (a *APIBackend) SendTx(ctx context.Context, signedTx *types.Transaction) error {
-	_, err := a.PublishTransaction(ctx, signedTx, arbitrum_types.PublishTxnRequestParams{
-		WaitMode: arbitrum_types.WaitForCompletion,
-	})
+	_, err := a.PublishTransaction(ctx, signedTx, arbitrum_types.WaitSealed{})
 	return err
 }
 
