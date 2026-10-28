@@ -16,9 +16,6 @@ const (
 	// FinalReceiptAtCompletion returns as NoReceiptAtCompletion does, with the final receipt
 	// the chain holds by then.
 	FinalReceiptAtCompletion
-	// NoReceiptAtAdmission returns once the transaction is accepted into the sequencer's queue,
-	// with no receipt. Reserved: it is served as NoReceiptAtCompletion for now.
-	NoReceiptAtAdmission
 )
 
 // ReturnsReceipt says whether a submission in this mode answers with a receipt.
@@ -39,8 +36,6 @@ func (m TxWaitMode) String() string {
 		return "provisional receipt at execution"
 	case FinalReceiptAtCompletion:
 		return "final receipt at completion"
-	case NoReceiptAtAdmission:
-		return "no receipt at admission"
 	default:
 		return "unknown"
 	}
