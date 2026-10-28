@@ -117,9 +117,10 @@ type Backend interface {
 // receipt instead of submitting through SendTx and waiting for the block locally.
 type TxPublisher interface {
 	RPCTxSyncForward() bool
-	// PublishTransaction submits tx and answers at the point submission.AnswerAt() names, with
-	// a receipt exactly for arbitrum_types.Sync.
-	PublishTransaction(ctx context.Context, tx *types.Transaction, submission arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error)
+	// PublishTransaction submits tx and returns at the point params.WaitMode asks for, with
+	// the provisional receipt in WaitForExecution (never (nil, nil)) and with no receipt in
+	// WaitForCompletion.
+	PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error)
 }
 
 func GetAPIs(apiBackend Backend) []rpc.API {

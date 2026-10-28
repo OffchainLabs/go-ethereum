@@ -17,15 +17,15 @@ import (
 type publisherTestBackend struct {
 	*testBackend
 	forward bool
-	publish func(tx *types.Transaction, submission arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error)
+	publish func(tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error)
 }
 
 var _ TxPublisher = (*publisherTestBackend)(nil)
 
 func (b *publisherTestBackend) RPCTxSyncForward() bool { return b.forward }
 
-func (b *publisherTestBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, submission arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
-	return b.publish(tx, submission)
+func (b *publisherTestBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
+	return b.publish(tx, params)
 }
 
 func newPublisherTestAPI(t *testing.T, forward bool, publish func(*types.Transaction, arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error)) (*TransactionAPI, *publisherTestBackend) {
@@ -53,9 +53,9 @@ func TestSendRawTransactionSync_ForwardOffSubmitsLocally(t *testing.T) {
 
 func TestSendRawTransactionSync_ForwardReturnsPublisherReceipt(t *testing.T) {
 	t.Parallel()
-	var gotSubmission arbitrum_types.PublishTxnRequestParams
-	api, b := newPublisherTestAPI(t, true, func(tx *types.Transaction, submission arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
-		gotSubmission = submission
+	var gotParams arbitrum_types.PublishTxnRequestParams
+	api, b := newPublisherTestAPI(t, true, func(tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
+		gotParams = params
 		return map[string]interface{}{"transactionHash": tx.Hash()}, nil
 	})
 	raw, tx := makeSelfSignedRaw(t, api, b.acc.Address)
@@ -64,8 +64,11 @@ func TestSendRawTransactionSync_ForwardReturnsPublisherReceipt(t *testing.T) {
 	if err != nil || receipt["transactionHash"] != tx.Hash() {
 		t.Fatalf("got %v, %v; want the publisher's receipt", receipt, err)
 	}
-	if want := (arbitrum_types.Sync{Timeout: 1234 * time.Millisecond}); gotSubmission != want {
-		t.Fatalf("publisher got %#v, want %#v", gotSubmission, want)
+	if gotParams.Timeout != 1234*time.Millisecond {
+		t.Fatalf("publisher got timeout %v, want 1.234s", gotParams.Timeout)
+	}
+	if gotParams.WaitMode != arbitrum_types.WaitForExecution {
+		t.Fatalf("publisher got wait mode %v, want execution", gotParams.WaitMode)
 	}
 	if b.sentTx != nil {
 		t.Fatal("tx was also submitted locally")
