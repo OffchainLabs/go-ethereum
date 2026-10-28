@@ -11,10 +11,50 @@ type PublishTxnRequestParams interface {
 	// the block builder puts the execution snapshot on the result channel; otherwise nothing is
 	// put there before the terminal result.
 	AnswerAt() AnswerPoint
+	// ForwardAs is the RPC method a forwarder relays the submission over.
+	ForwardAs() ForwardMethod
 	// Conditional returns the eth_sendRawTransactionConditional options, nil for a plain tx.
 	Conditional() *ConditionalOptions
+	// RequestTimeout bounds the wait for the answer; zero means no request bound. Only Sync has one.
+	RequestTimeout() time.Duration
 	// txSubmission seals the set: only this package can add a kind.
 	txSubmission()
+}
+
+// ForwardMethod is the RPC method a forwarder relays a submission over.
+type ForwardMethod uint8
+
+const (
+	// ForwardPlain relays over eth_sendRawTransaction; the target answers once sealed.
+	ForwardPlain ForwardMethod = iota
+	// ForwardConditional relays over eth_sendRawTransactionConditional, the one method that
+	// carries conditional options; the target answers once sealed.
+	ForwardConditional
+	// ForwardSync relays over eth_sendRawTransactionSync; the target answers with the
+	// provisional receipt.
+	ForwardSync
+)
+
+func (m ForwardMethod) String() string {
+	switch m {
+	case ForwardPlain:
+		return "eth_sendRawTransaction"
+	case ForwardConditional:
+		return "eth_sendRawTransactionConditional"
+	case ForwardSync:
+		return "eth_sendRawTransactionSync"
+	default:
+		return "unknown"
+	}
+}
+
+// forwardSealed is the wire method for a kind answered no earlier than the seal: no method
+// answers at admission, so Admit travels as WaitSealed does.
+func forwardSealed(options *ConditionalOptions) ForwardMethod {
+	if options != nil {
+		return ForwardConditional
+	}
+	return ForwardPlain
 }
 
 // AnswerPoint is the point in a transaction's life at which its submitter is answered.
@@ -60,18 +100,26 @@ type WaitSealed struct {
 }
 
 // Sync is answered as soon as the transaction has executed, with its provisional receipt.
-// Timeout bounds the wait and withdraws a transaction that has not been answered; zero means
-// no request bound, the sequencer's own queue limits still apply.
+// Timeout bounds the wait and withdraws a transaction that has not been answered; zero
+// means no request bound, the sequencer's own queue limits still apply.
 type Sync struct {
 	Timeout time.Duration
 }
 
-func (Admit) AnswerAt() AnswerPoint                   { return AnswerAtAdmission }
-func (s Admit) Conditional() *ConditionalOptions      { return s.Options }
-func (Admit) txSubmission()                           {}
+func (Admit) AnswerAt() AnswerPoint              { return AnswerAtAdmission }
+func (s Admit) ForwardAs() ForwardMethod         { return forwardSealed(s.Options) }
+func (s Admit) Conditional() *ConditionalOptions { return s.Options }
+func (Admit) RequestTimeout() time.Duration      { return 0 }
+func (Admit) txSubmission()                      {}
+
 func (WaitSealed) AnswerAt() AnswerPoint              { return AnswerAtSealed }
+func (s WaitSealed) ForwardAs() ForwardMethod         { return forwardSealed(s.Options) }
 func (s WaitSealed) Conditional() *ConditionalOptions { return s.Options }
+func (WaitSealed) RequestTimeout() time.Duration      { return 0 }
 func (WaitSealed) txSubmission()                      {}
-func (Sync) AnswerAt() AnswerPoint                    { return AnswerAtExecution }
-func (Sync) Conditional() *ConditionalOptions         { return nil }
-func (Sync) txSubmission()                            {}
+
+func (Sync) AnswerAt() AnswerPoint            { return AnswerAtExecution }
+func (Sync) ForwardAs() ForwardMethod         { return ForwardSync }
+func (Sync) Conditional() *ConditionalOptions { return nil }
+func (s Sync) RequestTimeout() time.Duration  { return s.Timeout }
+func (Sync) txSubmission()                    {}
