@@ -2091,9 +2091,7 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 	timeout := txSyncTimeout(api.b, timeoutMs)
 
 	if publisher, ok := api.b.(TxPublisher); ok && publisher.RPCTxSyncForward() {
-		// Arbitrum: the publisher submits the tx and answers with its receipt, provisional as
-		// soon as the tx has executed on the live sequencer. It never leaves the receipt to
-		// this node.
+		// Arbitrum: the publisher answers with the receipt; this node never waits for the block.
 		if err := checkSubmittable(api.b, tx); err != nil {
 			return nil, err
 		}

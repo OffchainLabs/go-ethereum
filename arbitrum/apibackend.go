@@ -43,7 +43,6 @@ var (
 	recreatedStatesDereferencedCounter = metrics.NewRegisteredCounter("arb/apibackend/states/recreated/dereferenced", nil)
 )
 
-// APIBackend answers eth_sendRawTransactionSync through PublishTransaction when tx-sync-forward is on.
 var _ ethapi.TxPublisher = (*APIBackend)(nil)
 
 type APIBackend struct {
@@ -67,8 +66,7 @@ func (a *APIBackend) RPCTxSyncForward() bool {
 	return a.b.config.TxSyncForward
 }
 
-// PublishTransaction is the one way RPC transactions enter Nitro; SendTx and
-// SubmitConditionalTransaction are its completion-mode callers.
+// PublishTransaction is the one path by which RPC transactions enter Nitro.
 func (a *APIBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (arbitrum_types.JsonReceipt, error) {
 	return a.b.PublishTransaction(ctx, tx, params)
 }
