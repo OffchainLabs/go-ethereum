@@ -2105,6 +2105,7 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 			return nil, err
 		}
 		if receipt == nil {
+			log.Error("eth_sendRawTransactionSync: publisher returned neither a receipt nor an error", "hash", tx.Hash())
 			return nil, errors.New("sequencer returned no receipt")
 		}
 		if err := logSubmitted(api.b, tx); err != nil {
