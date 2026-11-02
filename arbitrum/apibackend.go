@@ -69,7 +69,7 @@ func (a *APIBackend) RPCTxSyncForward() bool {
 
 // PublishTransaction is the one way RPC transactions enter Nitro; SendTx and
 // SubmitConditionalTransaction are its completion-mode callers.
-func (a *APIBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
+func (a *APIBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (arbitrum_types.JsonReceipt, error) {
 	return a.b.PublishTransaction(ctx, tx, params)
 }
 
