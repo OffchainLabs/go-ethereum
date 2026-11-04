@@ -7,8 +7,8 @@ type JsonReceipt = map[string]interface{}
 type TxWaitMode uint8
 
 const (
-	// NoReceiptAtCompletion returns once the tx is in a block or finally rejected, without a receipt.
-	NoReceiptAtCompletion TxWaitMode = iota
+	// NoReceiptAtBlockPersisted returns once the tx is in a block or finally rejected, without a receipt.
+	NoReceiptAtBlockPersisted TxWaitMode = iota
 	// ProvisionalReceiptAtExecution returns once the tx has executed, with a receipt that has no
 	// block fields: the block is unfinished and can still fail.
 	ProvisionalReceiptAtExecution
@@ -25,8 +25,8 @@ func (m TxWaitMode) ReturnsReceipt() bool {
 
 func (m TxWaitMode) String() string {
 	switch m {
-	case NoReceiptAtCompletion:
-		return "no receipt at completion"
+	case NoReceiptAtBlockPersisted:
+		return "no receipt at block persisted"
 	case ProvisionalReceiptAtExecution:
 		return "provisional receipt at execution"
 	default:
