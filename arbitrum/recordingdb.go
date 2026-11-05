@@ -446,5 +446,7 @@ func (r *RecordingDatabase) GetOrRecreateState(ctx context.Context, header *type
 }
 
 func (r *RecordingDatabase) ReferenceCount() int64 {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
 	return r.references
 }
