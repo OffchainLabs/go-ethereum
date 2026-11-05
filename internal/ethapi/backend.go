@@ -112,10 +112,11 @@ type Backend interface {
 	NewMatcherBackend() filtermaps.MatcherBackend
 }
 
-// TxPublisher submits transactions to Nitro. SendRawTransactionSync uses it when RPCTxSyncForward is on.
+// TxPublisher submits transactions to Nitro.
 type TxPublisher interface {
 	RPCTxSyncForward() bool
-	// On success, PublishTransaction returns a receipt exactly when params.WaitMode.ReturnsReceipt().
+	RPCTxSubmitAsync() bool
+	// PublishTransaction returns a receipt exactly when params.WaitMode.ReturnsReceipt().
 	PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (arbitrum_types.TxReceipt, error)
 }
 

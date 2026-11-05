@@ -48,6 +48,8 @@ type Config struct {
 	TxSyncDefaultTimeout time.Duration `koanf:"tx-sync-default-timeout"`
 	TxSyncMaxTimeout     time.Duration `koanf:"tx-sync-max-timeout"`
 	TxSyncForward        bool          `koanf:"tx-sync-forward"`
+
+	TxSubmitAsync bool `koanf:"tx-submit-async"`
 }
 
 type BlockRedirectConfig struct {
@@ -95,6 +97,7 @@ func ConfigAddOptions(prefix string, f *flag.FlagSet) {
 	f.Duration(prefix+".tx-sync-default-timeout", DefaultConfig.TxSyncDefaultTimeout, "default timeout for eth_sendRawTransactionSync")
 	f.Duration(prefix+".tx-sync-max-timeout", DefaultConfig.TxSyncMaxTimeout, "maximum allowed timeout for eth_sendRawTransactionSync ")
 	f.Bool(prefix+".tx-sync-forward", DefaultConfig.TxSyncForward, "forward eth_sendRawTransactionSync to live sequencer")
+	f.Bool(prefix+".tx-submit-async", DefaultConfig.TxSubmitAsync, "eth_sendRawTransaction returns once the sequencer admits the tx to its queue, not once it is in a block; a tx dropped later is not reported to the client")
 }
 
 const (
@@ -125,4 +128,5 @@ var DefaultConfig = Config{
 	TxSyncDefaultTimeout: ethconfig.Defaults.TxSyncDefaultTimeout,
 	TxSyncMaxTimeout:     ethconfig.Defaults.TxSyncMaxTimeout,
 	TxSyncForward:        ethconfig.Defaults.TxSyncForward,
+	TxSubmitAsync:        false,
 }

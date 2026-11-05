@@ -27,7 +27,7 @@ func (p PublishTxnRequestParams) Validate() error {
 		return fmt.Errorf("%w: negative timeout %v", ErrInvalidPublishParams, p.Timeout)
 	}
 	switch p.WaitMode {
-	case NoReceiptAtBlockPersisted:
+	case NoReceiptAtAdmission, NoReceiptAtBlockPersisted:
 		if p.Timeout != 0 {
 			return fmt.Errorf("%w: timeout %v with wait mode %v, which returns no receipt", ErrInvalidPublishParams, p.Timeout, p.WaitMode)
 		}

@@ -66,6 +66,10 @@ func (a *APIBackend) RPCTxSyncForward() bool {
 	return a.b.config.TxSyncForward
 }
 
+func (a *APIBackend) RPCTxSubmitAsync() bool {
+	return a.b.config.TxSubmitAsync
+}
+
 // PublishTransaction is the only path from RPC into Nitro; params it passes on always pass Validate.
 func (a *APIBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (arbitrum_types.TxReceipt, error) {
 	if err := params.Validate(); err != nil {
