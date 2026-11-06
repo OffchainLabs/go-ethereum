@@ -2107,7 +2107,9 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 			return nil, errors.New("sequencer returned no receipt")
 		}
 		if err := logSubmitted(api.b, tx); err != nil {
-			return nil, err
+			// The tx already executed on the sequencer, so the receipt is the answer whatever
+			// this node's head makes of the tx.
+			log.Warn("Could not log the submitted transaction", "hash", tx.Hash(), "err", err)
 		}
 		return receipt, nil
 	}
