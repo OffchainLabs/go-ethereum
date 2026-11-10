@@ -10,7 +10,7 @@ import (
 
 type ArbInterface interface {
 	// PublishTransaction returns a receipt exactly when params.WaitMode.ReturnsReceipt().
-	PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (arbitrum_types.JsonReceipt, error)
+	PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (arbitrum_types.TxReceipt, error)
 	BlockChain() *core.BlockChain
 	ArbNode() interface{}
 }

@@ -67,7 +67,7 @@ func (a *APIBackend) RPCTxSyncForward() bool {
 }
 
 // PublishTransaction is the one path by which RPC transactions enter Nitro.
-func (a *APIBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (arbitrum_types.JsonReceipt, error) {
+func (a *APIBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (arbitrum_types.TxReceipt, error) {
 	return a.b.PublishTransaction(ctx, tx, params)
 }
 

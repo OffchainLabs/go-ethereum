@@ -17,18 +17,18 @@ import (
 type publisherTestBackend struct {
 	*testBackend
 	forward bool
-	publish func(tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (arbitrum_types.JsonReceipt, error)
+	publish func(tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (arbitrum_types.TxReceipt, error)
 }
 
 var _ TxPublisher = (*publisherTestBackend)(nil)
 
 func (b *publisherTestBackend) RPCTxSyncForward() bool { return b.forward }
 
-func (b *publisherTestBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (arbitrum_types.JsonReceipt, error) {
+func (b *publisherTestBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (arbitrum_types.TxReceipt, error) {
 	return b.publish(tx, params)
 }
 
-func newPublisherTestAPI(t *testing.T, forward bool, publish func(*types.Transaction, arbitrum_types.PublishTxnRequestParams) (arbitrum_types.JsonReceipt, error)) (*TransactionAPI, *publisherTestBackend) {
+func newPublisherTestAPI(t *testing.T, forward bool, publish func(*types.Transaction, arbitrum_types.PublishTxnRequestParams) (arbitrum_types.TxReceipt, error)) (*TransactionAPI, *publisherTestBackend) {
 	genesis := &core.Genesis{Config: params.TestChainConfig, Alloc: types.GenesisAlloc{}}
 	b := &publisherTestBackend{testBackend: newTestBackend(t, 0, genesis, ethash.NewFaker(), nil), forward: forward, publish: publish}
 	b.autoMine = true
@@ -37,7 +37,7 @@ func newPublisherTestAPI(t *testing.T, forward bool, publish func(*types.Transac
 
 func TestSendRawTransactionSync_ForwardOffSubmitsLocally(t *testing.T) {
 	t.Parallel()
-	api, b := newPublisherTestAPI(t, false, func(*types.Transaction, arbitrum_types.PublishTxnRequestParams) (arbitrum_types.JsonReceipt, error) {
+	api, b := newPublisherTestAPI(t, false, func(*types.Transaction, arbitrum_types.PublishTxnRequestParams) (arbitrum_types.TxReceipt, error) {
 		t.Error("publisher called with tx-sync-forward off")
 		return nil, nil
 	})
@@ -54,9 +54,9 @@ func TestSendRawTransactionSync_ForwardOffSubmitsLocally(t *testing.T) {
 func TestSendRawTransactionSync_ForwardReturnsPublisherReceipt(t *testing.T) {
 	t.Parallel()
 	var gotParams arbitrum_types.PublishTxnRequestParams
-	api, b := newPublisherTestAPI(t, true, func(tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (arbitrum_types.JsonReceipt, error) {
+	api, b := newPublisherTestAPI(t, true, func(tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (arbitrum_types.TxReceipt, error) {
 		gotParams = params
-		return arbitrum_types.JsonReceipt{"transactionHash": tx.Hash()}, nil
+		return arbitrum_types.TxReceipt{"transactionHash": tx.Hash()}, nil
 	})
 	raw, tx := makeSelfSignedRaw(t, api, b.acc.Address)
 	timeoutMs := uint64(1234)
@@ -78,7 +78,7 @@ func TestSendRawTransactionSync_ForwardReturnsPublisherReceipt(t *testing.T) {
 // With forwarding on there is no local wait: a publisher that answers (nil, nil) is an error.
 func TestSendRawTransactionSync_ForwardRejectsMissingReceipt(t *testing.T) {
 	t.Parallel()
-	api, b := newPublisherTestAPI(t, true, func(*types.Transaction, arbitrum_types.PublishTxnRequestParams) (arbitrum_types.JsonReceipt, error) {
+	api, b := newPublisherTestAPI(t, true, func(*types.Transaction, arbitrum_types.PublishTxnRequestParams) (arbitrum_types.TxReceipt, error) {
 		return nil, nil
 	})
 	raw, _ := makeSelfSignedRaw(t, api, b.acc.Address)
@@ -94,7 +94,7 @@ func TestSendRawTransactionSync_ForwardRejectsMissingReceipt(t *testing.T) {
 func TestSendRawTransactionSync_ForwardReturnsPublisherError(t *testing.T) {
 	t.Parallel()
 	publishErr := errors.New("relayed")
-	api, b := newPublisherTestAPI(t, true, func(*types.Transaction, arbitrum_types.PublishTxnRequestParams) (arbitrum_types.JsonReceipt, error) {
+	api, b := newPublisherTestAPI(t, true, func(*types.Transaction, arbitrum_types.PublishTxnRequestParams) (arbitrum_types.TxReceipt, error) {
 		return nil, publishErr
 	})
 	raw, _ := makeSelfSignedRaw(t, api, b.acc.Address)

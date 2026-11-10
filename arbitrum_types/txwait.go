@@ -1,7 +1,7 @@
 package arbitrum_types
 
-// JsonReceipt is a transaction receipt in its eth_getTransactionReceipt JSON shape.
-type JsonReceipt = map[string]interface{}
+// TxReceipt is a transaction receipt as a map of the fields eth_getTransactionReceipt returns.
+type TxReceipt = map[string]interface{}
 
 // TxWaitMode says when a transaction submission returns and what it returns.
 type TxWaitMode uint8
