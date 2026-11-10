@@ -66,8 +66,7 @@ func (a *APIBackend) RPCTxSyncForward() bool {
 	return a.b.config.TxSyncForward
 }
 
-// PublishTransaction is the one path by which RPC transactions enter Nitro, so it rejects
-// invalid params here and Nitro's publishers can rely on params.Validate passing.
+// PublishTransaction is the only path from RPC into Nitro; params it passes on always pass Validate.
 func (a *APIBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (arbitrum_types.TxReceipt, error) {
 	if err := params.Validate(); err != nil {
 		log.Error("Rejected transaction submission with invalid params", "hash", tx.Hash(), "err", err)

@@ -1961,7 +1961,6 @@ func SubmitTransaction(ctx context.Context, b Backend, tx *types.Transaction) (c
 	return tx.Hash(), nil
 }
 
-// logSubmitted prints a log with full tx details for manual investigations and interventions.
 func logSubmitted(b Backend, tx *types.Transaction) error {
 	head := b.CurrentBlock()
 	arbosVersion := types.DeserializeHeaderExtraInformation(head).ArbOSFormatVersion
@@ -2091,7 +2090,6 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 	timeout := txSyncTimeout(api.b, timeoutMs)
 
 	if publisher, ok := api.b.(TxPublisher); ok && publisher.RPCTxSyncForward() {
-		// Arbitrum: the publisher answers with the receipt; this node never waits for the block.
 		if err := checkSubmittable(api.b, tx); err != nil {
 			return nil, err
 		}
@@ -2107,8 +2105,6 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 			return nil, errors.New("sequencer returned no receipt")
 		}
 		if err := logSubmitted(api.b, tx); err != nil {
-			// The tx already executed on the sequencer, so the receipt is the answer whatever
-			// this node's head makes of the tx.
 			log.Warn("Could not log the submitted transaction", "hash", tx.Hash(), "err", err)
 		}
 		return receipt, nil

@@ -13,7 +13,6 @@ import (
 	"github.com/ethereum/go-ethereum/params"
 )
 
-// publisherTestBackend implements TxPublisher on top of testBackend, answering through publish.
 type publisherTestBackend struct {
 	*testBackend
 	forward bool
@@ -75,7 +74,6 @@ func TestSendRawTransactionSync_ForwardReturnsPublisherReceipt(t *testing.T) {
 	}
 }
 
-// With forwarding on there is no local wait: a publisher that answers (nil, nil) is an error.
 func TestSendRawTransactionSync_ForwardRejectsMissingReceipt(t *testing.T) {
 	t.Parallel()
 	api, b := newPublisherTestAPI(t, true, func(*types.Transaction, arbitrum_types.PublishTxnRequestParams) (arbitrum_types.TxReceipt, error) {

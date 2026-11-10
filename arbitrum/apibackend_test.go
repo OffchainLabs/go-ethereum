@@ -14,8 +14,7 @@ import (
 	"github.com/ethereum/go-ethereum/rpc"
 )
 
-// recordingPublisher records the params of each PublishTransaction call. The embedded
-// interface is nil: calling any other method panics.
+// The embedded ArbInterface is nil: any method but PublishTransaction panics.
 type recordingPublisher struct {
 	ArbInterface
 	received []arbitrum_types.PublishTxnRequestParams
