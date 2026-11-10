@@ -1,5 +1,7 @@
 package arbitrum_types
 
+import "fmt"
+
 // TxReceipt is a transaction receipt as a map of the fields eth_getTransactionReceipt returns.
 type TxReceipt = map[string]interface{}
 
@@ -30,6 +32,6 @@ func (m TxWaitMode) String() string {
 	case ProvisionalReceiptAtExecution:
 		return "provisional receipt at execution"
 	default:
-		return "unknown"
+		return fmt.Sprintf("unknown(%d)", uint8(m))
 	}
 }
