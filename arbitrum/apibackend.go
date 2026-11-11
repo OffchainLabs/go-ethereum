@@ -432,7 +432,7 @@ func (a *APIBackend) UnprotectedAllowed() bool {
 
 // Blockchain API
 func (a *APIBackend) SetHead(number uint64) error {
-	panic("not implemented") // TODO: Implement
+	return errors.New("setting the head is not supported")
 }
 
 func (a *APIBackend) HeaderByNumber(ctx context.Context, number rpc.BlockNumber) (*types.Header, error) {
@@ -800,15 +800,15 @@ func (a *APIBackend) GetPoolNonce(ctx context.Context, addr common.Address) (uin
 }
 
 func (a *APIBackend) Stats() (pending int, queued int) {
-	panic("not implemented") // TODO: Implement
+	return 0, 0
 }
 
 func (a *APIBackend) TxPoolContent() (map[common.Address][]*types.Transaction, map[common.Address][]*types.Transaction) {
-	panic("not implemented") // TODO: Implement
+	return map[common.Address][]*types.Transaction{}, map[common.Address][]*types.Transaction{}
 }
 
 func (a *APIBackend) TxPoolContentFrom(addr common.Address) ([]*types.Transaction, []*types.Transaction) {
-	panic("not implemented") // TODO: Implement
+	return nil, nil
 }
 
 func (a *APIBackend) SubscribeNewTxsEvent(ch chan<- core.NewTxsEvent) event.Subscription {

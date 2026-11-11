@@ -271,6 +271,10 @@ type storageEntry struct {
 func (api *DebugAPI) StorageRangeAt(ctx context.Context, blockNrOrHash rpc.BlockNumberOrHash, txIndex int, contractAddress common.Address, keyStart hexutil.Bytes, maxResult int) (StorageRangeResult, error) {
 	var block *types.Block
 
+	// arbitrum: ArbEthereum has no miner
+	if number, ok := blockNrOrHash.Number(); ok && number == rpc.PendingBlockNumber && api.eth.miner == nil {
+		blockNrOrHash = rpc.BlockNumberOrHashWithNumber(rpc.LatestBlockNumber)
+	}
 	block, err := api.eth.APIBackend.BlockByNumberOrHash(ctx, blockNrOrHash)
 	if err != nil {
 		return StorageRangeResult{}, err
@@ -284,7 +288,13 @@ func (api *DebugAPI) StorageRangeAt(ctx context.Context, blockNrOrHash rpc.Block
 	}
 	defer release()
 
-	return storageRangeAt(statedb, block.Root(), contractAddress, keyStart, maxResult)
+	// arbitrum: statedb, including its storage roots, is the parent's state,
+	// so open its tries under the parent's root
+	parent := api.eth.blockchain.GetHeader(block.ParentHash(), block.NumberU64()-1)
+	if parent == nil {
+		return StorageRangeResult{}, fmt.Errorf("parent %#x not found", block.ParentHash())
+	}
+	return storageRangeAt(statedb, parent.Root, contractAddress, keyStart, maxResult)
 }
 
 func storageRangeAt(statedb *state.StateDB, root common.Hash, address common.Address, start []byte, maxResult int) (StorageRangeResult, error) {
@@ -589,6 +599,9 @@ func (api *DebugAPI) ExecutionWitness(bn rpc.BlockNumberOrHash) (*stateless.ExtW
 // caution as it can be susceptible to DoS vectors. It's primarily intended
 // for testing and debugging purposes.
 func (api *DebugAPI) ClearTxpool() error {
+	if api.eth.txPool == nil {
+		return errors.New("transaction pool is not available")
+	}
 	api.eth.TxPool().Clear()
 	return nil
 }
