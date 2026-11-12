@@ -268,6 +268,10 @@ type storageEntry struct {
 }
 
 // StorageRangeAt returns the storage at the given block height and transaction index.
+//
+// arbitrum: storage is read under the parent block's root, so writes by every
+// transaction in the block, including the internal transaction at index 0, are
+// not visible.
 func (api *DebugAPI) StorageRangeAt(ctx context.Context, blockNrOrHash rpc.BlockNumberOrHash, txIndex int, contractAddress common.Address, keyStart hexutil.Bytes, maxResult int) (StorageRangeResult, error) {
 	var block *types.Block
 
@@ -288,11 +292,9 @@ func (api *DebugAPI) StorageRangeAt(ctx context.Context, blockNrOrHash rpc.Block
 	}
 	defer release()
 
-	// arbitrum: statedb, including its storage roots, is the parent's state,
-	// so open its tries under the parent's root
 	parent := api.eth.blockchain.GetHeader(block.ParentHash(), block.NumberU64()-1)
 	if parent == nil {
-		return StorageRangeResult{}, fmt.Errorf("parent %#x not found", block.ParentHash())
+		return StorageRangeResult{}, fmt.Errorf("parent %#x of block %d not found", block.ParentHash(), block.NumberU64())
 	}
 	return storageRangeAt(statedb, parent.Root, contractAddress, keyStart, maxResult)
 }
