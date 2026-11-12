@@ -599,9 +599,6 @@ func (api *DebugAPI) ExecutionWitness(bn rpc.BlockNumberOrHash) (*stateless.ExtW
 // caution as it can be susceptible to DoS vectors. It's primarily intended
 // for testing and debugging purposes.
 func (api *DebugAPI) ClearTxpool() error {
-	if api.eth.txPool == nil {
-		return errors.New("transaction pool is not available")
-	}
 	api.eth.TxPool().Clear()
 	return nil
 }
