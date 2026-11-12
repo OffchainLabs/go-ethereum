@@ -269,13 +269,12 @@ type storageEntry struct {
 
 // StorageRangeAt returns the storage at the given block height and transaction index.
 //
-// arbitrum: storage is read under the parent block's root, so writes by every
-// transaction in the block, including the internal transaction at index 0, are
-// not visible.
+// Storage is read from the state before the block, so writes by transactions in
+// the block are not visible at any txIndex.
+// arbitrum: this includes the internal transaction at index 0.
 func (api *DebugAPI) StorageRangeAt(ctx context.Context, blockNrOrHash rpc.BlockNumberOrHash, txIndex int, contractAddress common.Address, keyStart hexutil.Bytes, maxResult int) (StorageRangeResult, error) {
 	var block *types.Block
 
-	// arbitrum: ArbEthereum has no miner
 	if number, ok := blockNrOrHash.Number(); ok && number == rpc.PendingBlockNumber && api.eth.miner == nil {
 		blockNrOrHash = rpc.BlockNumberOrHashWithNumber(rpc.LatestBlockNumber)
 	}
