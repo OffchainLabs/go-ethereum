@@ -14,6 +14,9 @@ const (
 	// ProvisionalReceiptAtExecution returns once the tx has executed, with a receipt that has no
 	// block fields: the block is unfinished and can still fail.
 	ProvisionalReceiptAtExecution
+	// NoReceiptAtAdmission returns once the sequencer has admitted the tx to its queue, without a
+	// receipt. A tx dropped after that is not reported to the submitter.
+	NoReceiptAtAdmission
 )
 
 func (m TxWaitMode) ReturnsReceipt() bool {
@@ -31,6 +34,8 @@ func (m TxWaitMode) String() string {
 		return "no receipt at block persisted"
 	case ProvisionalReceiptAtExecution:
 		return "provisional receipt at execution"
+	case NoReceiptAtAdmission:
+		return "no receipt at admission"
 	default:
 		return fmt.Sprintf("unknown(%d)", uint8(m))
 	}

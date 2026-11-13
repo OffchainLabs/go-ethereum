@@ -2064,6 +2064,22 @@ func (api *TransactionAPI) SendRawTransaction(ctx context.Context, input hexutil
 		}
 	}
 
+	if publisher, ok := api.b.(TxPublisher); ok && publisher.RPCTxSubmitAsync() {
+		// Arbitrum: return once the sequencer has queued the tx, not once it is in a block.
+		if err := checkSubmittable(api.b, tx); err != nil {
+			return common.Hash{}, err
+		}
+		if _, err := publisher.PublishTransaction(ctx, tx, arbitrum_types.PublishTxnRequestParams{
+			WaitMode: arbitrum_types.NoReceiptAtAdmission,
+		}); err != nil {
+			return common.Hash{}, err
+		}
+		if err := logSubmitted(api.b, tx); err != nil {
+			return common.Hash{}, err
+		}
+		return tx.Hash(), nil
+	}
+
 	return SubmitTransaction(ctx, api.b, tx)
 }
 
