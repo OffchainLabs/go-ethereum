@@ -25,7 +25,6 @@ import (
 
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts"
-	"github.com/ethereum/go-ethereum/arbitrum_types"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/consensus"
 	"github.com/ethereum/go-ethereum/consensus/misc/eip1559"
@@ -552,15 +551,6 @@ func (b *EthAPIBackend) RPCTxSyncDefaultTimeout() time.Duration {
 
 func (b *EthAPIBackend) RPCTxSyncMaxTimeout() time.Duration {
 	return b.eth.config.TxSyncMaxTimeout
-}
-
-func (b *EthAPIBackend) RPCTxSyncForward() bool {
-	return false
-}
-
-// SendTxSync is unsupported: RPCTxSyncForward is always false here.
-func (b *EthAPIBackend) SendTxSync(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (map[string]interface{}, error) {
-	return nil, errors.ErrUnsupported
 }
 
 func (b *EthAPIBackend) FallbackClient() types.FallbackClient {

@@ -1955,22 +1955,27 @@ func SubmitTransaction(ctx context.Context, b Backend, tx *types.Transaction) (c
 	if err := b.SendTx(ctx, tx); err != nil {
 		return common.Hash{}, err
 	}
-	// Print a log with full tx details for manual investigations and interventions
+	if err := logSubmitted(b, tx); err != nil {
+		return common.Hash{}, err
+	}
+	return tx.Hash(), nil
+}
+
+func logSubmitted(b Backend, tx *types.Transaction) error {
 	head := b.CurrentBlock()
 	arbosVersion := types.DeserializeHeaderExtraInformation(head).ArbOSFormatVersion
 	signer := types.MakeSigner(b.ChainConfig(), head.Number, head.Time, arbosVersion)
 	from, err := types.Sender(signer, tx)
 	if err != nil {
-		return common.Hash{}, err
+		return err
 	}
-
 	if tx.To() == nil {
 		addr := crypto.CreateAddress(from, tx.Nonce())
 		log.Info("Submitted contract creation", "hash", tx.Hash().Hex(), "from", from, "nonce", tx.Nonce(), "contract", addr.Hex(), "value", tx.Value())
 	} else {
 		log.Info("Submitted transaction", "hash", tx.Hash().Hex(), "from", from, "nonce", tx.Nonce(), "recipient", tx.To(), "value", tx.Value())
 	}
-	return tx.Hash(), nil
+	return nil
 }
 
 // SendTransaction creates a transaction for the given argument, sign it and submit it to the
@@ -2084,33 +2089,34 @@ func (api *TransactionAPI) SendRawTransactionSync(ctx context.Context, input hex
 
 	timeout := txSyncTimeout(api.b, timeoutMs)
 
+	if publisher, ok := api.b.(TxPublisher); ok && publisher.RPCTxSyncForward() {
+		if err := checkSubmittable(api.b, tx); err != nil {
+			return nil, err
+		}
+		receipt, err := publisher.PublishTransaction(ctx, tx, arbitrum_types.PublishTxnRequestParams{
+			Timeout:  timeout,
+			WaitMode: arbitrum_types.ProvisionalReceiptAtExecution,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if receipt == nil {
+			log.Error("eth_sendRawTransactionSync: publisher returned neither a receipt nor an error", "hash", tx.Hash())
+			return nil, errors.New("sequencer returned no receipt")
+		}
+		if err := logSubmitted(api.b, tx); err != nil {
+			log.Warn("Could not log the submitted transaction", "hash", tx.Hash(), "err", err)
+		}
+		return receipt, nil
+	}
+
 	ch := make(chan core.ChainEvent, 128)
 	sub := api.b.SubscribeChainEvent(ch)
 	defer sub.Unsubscribe()
 
-	var hash common.Hash
-	if api.b.RPCTxSyncForward() {
-		// Arbitrum: hand the tx to the node's publisher. A forwarder or standby sequencer returns
-		// the active sequencer's receipt; the active sequencer submits it and returns no receipt.
-		if err := checkSubmittable(api.b, tx); err != nil {
-			return nil, err
-		}
-		receipt, err := api.b.SendTxSync(ctx, tx, arbitrum_types.PublishTxnRequestParams{Timeout: timeout})
-		if err != nil {
-			return nil, err
-		}
-		if receipt != nil {
-			return receipt, nil
-		}
-		// Submitted without a receipt (the active sequencer): wait for its block below, as after
-		// SubmitTransaction.
-		hash = tx.Hash()
-	} else {
-		var err error
-		hash, err = SubmitTransaction(ctx, api.b, tx)
-		if err != nil {
-			return nil, err
-		}
+	hash, err := SubmitTransaction(ctx, api.b, tx)
+	if err != nil {
+		return nil, err
 	}
 
 	receiptCtx, cancel := context.WithTimeout(ctx, timeout)
