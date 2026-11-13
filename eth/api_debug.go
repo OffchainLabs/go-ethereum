@@ -268,9 +268,16 @@ type storageEntry struct {
 }
 
 // StorageRangeAt returns the storage at the given block height and transaction index.
+//
+// Storage is read from the state before the block, so writes by transactions in
+// the block are not visible at any txIndex.
+// arbitrum: this includes the internal transaction at index 0.
 func (api *DebugAPI) StorageRangeAt(ctx context.Context, blockNrOrHash rpc.BlockNumberOrHash, txIndex int, contractAddress common.Address, keyStart hexutil.Bytes, maxResult int) (StorageRangeResult, error) {
 	var block *types.Block
 
+	if number, ok := blockNrOrHash.Number(); ok && number == rpc.PendingBlockNumber && api.eth.miner == nil {
+		blockNrOrHash = rpc.BlockNumberOrHashWithNumber(rpc.LatestBlockNumber)
+	}
 	block, err := api.eth.APIBackend.BlockByNumberOrHash(ctx, blockNrOrHash)
 	if err != nil {
 		return StorageRangeResult{}, err
@@ -284,7 +291,11 @@ func (api *DebugAPI) StorageRangeAt(ctx context.Context, blockNrOrHash rpc.Block
 	}
 	defer release()
 
-	return storageRangeAt(statedb, block.Root(), contractAddress, keyStart, maxResult)
+	parent := api.eth.blockchain.GetHeader(block.ParentHash(), block.NumberU64()-1)
+	if parent == nil {
+		return StorageRangeResult{}, fmt.Errorf("parent %#x of block %d not found", block.ParentHash(), block.NumberU64())
+	}
+	return storageRangeAt(statedb, parent.Root, contractAddress, keyStart, maxResult)
 }
 
 func storageRangeAt(statedb *state.StateDB, root common.Hash, address common.Address, start []byte, maxResult int) (StorageRangeResult, error) {

@@ -15,10 +15,12 @@ func NewArbEthereum(
 	blockchain *core.BlockChain,
 	chainDb ethdb.Database,
 ) *Ethereum {
-	return &Ethereum{
+	eth := &Ethereum{
 		blockchain: blockchain,
 		chainDb:    chainDb,
 	}
+	eth.APIBackend = &EthAPIBackend{eth: eth}
+	return eth
 }
 
 func (eth *Ethereum) StateAtTransaction(ctx context.Context, block *types.Block, txIndex int) (*types.Transaction, vm.BlockContext, *state.StateDB, tracers.StateReleaseFunc, error) {

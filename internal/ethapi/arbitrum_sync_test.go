@@ -23,6 +23,8 @@ var _ TxPublisher = (*publisherTestBackend)(nil)
 
 func (b *publisherTestBackend) RPCTxSyncForward() bool { return b.forward }
 
+func (b *publisherTestBackend) RPCTxSubmitAsync() bool { return false }
+
 func (b *publisherTestBackend) PublishTransaction(ctx context.Context, tx *types.Transaction, params arbitrum_types.PublishTxnRequestParams) (arbitrum_types.TxReceipt, error) {
 	return b.publish(tx, params)
 }
